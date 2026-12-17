@@ -1,54 +1,79 @@
+/**
+ * Environment configuration, validated once at startup. The API refuses to
+ * start with a missing or weak secret instead of running half-configured.
+ * Secrets live in environment variables only.
+ */
 import dotenv from "dotenv";
 import path from "path";
 import { fileURLToPath } from "url";
+import { z } from "zod";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname  = path.dirname(__filename);
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+// Monorepo root .env for local dev; on Render the variables are injected.
+if (process.env.NODE_ENV !== "test") {
+  dotenv.config({ path: path.resolve(__dirname, "../../../../.env") });
+}
 
-// Override any env vars pnpm or the shell may have pre-loaded with stale values.
-dotenv.config({ path: path.resolve(__dirname, "../../../../.env"), override: true });
-dotenv.config({ override: true }); // fallback: reads process.cwd()/.env in production
+const schema = z.object({
+  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  PORT:     z.coerce.number().int().positive().default(3001),
 
-const env = {
-  NODE_ENV:           process.env.NODE_ENV || "development",
-  PORT:               parseInt(process.env.PORT || "3001", 10),
-  JWT_SECRET:         process.env.JWT_SECRET as string,
-  JWT_EXPIRES_IN:     "7d",
-  BCRYPT_SALT_ROUNDS: 12,
-  DATABASE_URL:       process.env.DATABASE_URL as string,
-  FRONTEND_URL:       process.env.FRONTEND_URL || "http://localhost:3000",
-  API_URL:            process.env.API_URL       || "http://localhost:3001",
+  DATABASE_URL: z.string().min(1),
 
-  // Mail — Resend
-  RESEND_API_KEY: process.env.RESEND_API_KEY as string,
-  SENDER_EMAIL:   process.env.SENDER_EMAIL   || "noreply@phoque-orbit.co.za",
+  /** Public origin of the web app. The API is served under it via the Next.js rewrite. */
+  FRONTEND_URL: z.string().url().default("http://localhost:3000"),
 
-  // Google OAuth
-  GOOGLE_CLIENT_ID:     process.env.GOOGLE_CLIENT_ID     as string,
-  GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET as string,
+  /** HMAC key for short-lived signed values (Google sign-in state). */
+  AUTH_SECRET: z.string().min(32, "must be at least 32 characters (openssl rand -hex 32)"),
 
-  // Anthropic — Claude API for automation workers
-  ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY as string,
+  /** Express `trust proxy` setting: number of hops, or a preset like "loopback". */
+  TRUST_PROXY: z.string().default("loopback"),
 
-  // File storage — Cloudflare R2 (add when ready)
-  R2_ACCOUNT_ID:        process.env.R2_ACCOUNT_ID        as string,
-  R2_ACCESS_KEY_ID:     process.env.R2_ACCESS_KEY_ID     as string,
-  R2_SECRET_ACCESS_KEY: process.env.R2_SECRET_ACCESS_KEY as string,
-  R2_BUCKET_NAME:       process.env.R2_BUCKET_NAME       as string,
-  R2_PUBLIC_URL:        process.env.R2_PUBLIC_URL         as string,
+  GOOGLE_CLIENT_ID:     z.string().optional(),
+  GOOGLE_CLIENT_SECRET: z.string().optional(),
 
-  get isProduction()  { return this.NODE_ENV === "production";  },
-  get isDevelopment() { return this.NODE_ENV === "development"; },
-};
+  RESEND_API_KEY:  z.string().optional(),
+  SENDER_EMAIL:    z.string().email().default("noreply@example.com"),
+  EMAIL_FROM_NAME: z.string().default("0bit App"),
+});
 
-// ── FAIL FAST — crash on startup if critical vars are missing ─────────────────
-const required = ["DATABASE_URL", "JWT_SECRET", "RESEND_API_KEY", "SUPER_ADMIN_EMAIL"];
+// Treat template placeholders (REPLACE_ME..., your-...) and blanks as unset.
+for (const k of Object.keys(schema.shape)) {
+  const v = process.env[k];
+  if (v !== undefined && (v.trim() === "" || /^(REPLACE_ME|your[-_])/i.test(v))) delete process.env[k];
+}
 
-for (const key of required) {
-  if (!process.env[key]) {
-    console.error(`❌ FATAL: Missing environment variable: ${key}`);
+const parsed = schema.safeParse(process.env);
+if (!parsed.success) {
+  console.error("FATAL: invalid environment configuration");
+  for (const issue of parsed.error.issues) {
+    console.error(`  ${issue.path.join(".")}: ${issue.message}`);
+  }
+  process.exit(1);
+}
+
+const e = parsed.data;
+const isProduction = e.NODE_ENV === "production";
+
+if (isProduction) {
+  // Google and email are optional so a freshly bootstrapped project starts.
+  // Without Google, the sign-in page shows the button as "not set up yet".
+  if (!e.GOOGLE_CLIENT_ID || !e.GOOGLE_CLIENT_SECRET) console.warn("WARNING: Google sign-in not configured; Admins and Managers cannot sign in until it is.");
+  // Email is optional: added Admins and Managers can sign in with Google without it.
+  if (!e.RESEND_API_KEY) console.warn("WARNING: RESEND_API_KEY not set; invitation emails will not be sent.");
+  if (!e.FRONTEND_URL.startsWith("https://")) {
+    console.error("FATAL: FRONTEND_URL must be https in production");
     process.exit(1);
   }
 }
+
+const env = {
+  ...e,
+  isProduction,
+  isTest: e.NODE_ENV === "test",
+  FRONTEND_ORIGIN: new URL(e.FRONTEND_URL).origin,
+  googleEnabled: Boolean(e.GOOGLE_CLIENT_ID && e.GOOGLE_CLIENT_SECRET),
+  BCRYPT_ROUNDS: 12,
+} as const;
 
 export default env;

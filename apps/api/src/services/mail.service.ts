@@ -1,101 +1,64 @@
 import { Resend } from "resend";
+import { APP as APP_INFO } from "@repo/types";
+import env from "../config/env.config.js";
 
-const resend = new Resend(process.env.RESEND_API_KEY);
-const FROM   = `${process.env.EMAIL_FROM_NAME || "The 0-Bit Platform Team"} <${process.env.SENDER_EMAIL || "noreply@phoque-orbit.co.za"}>`;
-const APP    = process.env.APP_NAME || "My App";
+const resend = env.RESEND_API_KEY ? new Resend(env.RESEND_API_KEY) : null;
+const FROM = `${env.EMAIL_FROM_NAME} <${env.SENDER_EMAIL}>`;
+const APP = APP_INFO.name;
 
-async function send(payload: Parameters<typeof resend.emails.send>[0]) {
-  const { data, error } = await resend.emails.send(payload);
-  if (error) {
-    console.error("❌ [MAIL] Resend error:", error);
-    throw new Error(`Failed to send email: ${error.message}`);
+const article = (word: string) => (/^[aeiou]/i.test(word) ? `an ${word}` : `a ${word}`);
+
+const escapeHtml = (s: string) =>
+  s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+
+async function send(to: string, subject: string, html: string, text: string): Promise<boolean> {
+  if (!resend) {
+    if (env.isProduction) {
+      // Not configured: report "not sent" so the Super Admin is told to share the link themselves.
+      console.warn(`[mail] not sent (no RESEND_API_KEY): ${subject}`);
+      return false;
+    }
+    // Local development: show what would have been sent.
+    console.log(`[mail:dev] to=${to} subject="${subject}"\n${text}`);
+    return true;
   }
-  console.log(`✅ [MAIL] Sent to ${Array.isArray(payload.to) ? payload.to.join(", ") : payload.to} (id: ${data?.id})`);
+  const { error } = await resend.emails.send({ from: FROM, to, subject, html, text });
+  if (error) {
+    console.error("[mail] send failed:", error.message);
+    return false;
+  }
+  return true;
 }
 
-// ── Invite email ───────────────────────────────────────────────────────────────
+/**
+ * Tells someone they were added as an Admin or Manager. Notification only:
+ * the account already exists. There is no secret link; they sign in with the
+ * Google account for this email, which proves who they are.
+ */
+export function sendStaffInviteEmail(to: string, firstName: string, roleLabel: string) {
+  const url = `${env.FRONTEND_ORIGIN}/login`;
+  const name = escapeHtml(firstName);
 
-export async function sendInviteEmail(
-  to: string, inviteLink: string, name: string
-) {
-  await send({
-    from:    FROM,
-    to,
-    subject: `You've been invited to ${APP}`,
-    html: `
-      <div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:32px">
-        <h2>Welcome to ${APP}</h2>
-        <p>Hi ${name},</p>
-        <p>You've been invited to join ${APP}. Click the button below to set your password and activate your account.</p>
-        <a href="${inviteLink}" style="display:inline-block;padding:12px 24px;background:#84cc16;color:#0f172a;border-radius:8px;text-decoration:none;font-weight:700;margin:16px 0">
-          Accept Invitation
-        </a>
-        <p style="color:#666;font-size:13px">This link expires in 7 days. If you didn't expect this email, you can ignore it.</p>
-      </div>
-    `,
-  });
-}
+  const text = [
+    `Hi ${firstName},`,
+    ``,
+    `You have been added as ${article(roleLabel)} on ${APP}.`,
+    `Go to ${url} and choose Continue with Google, using the Google account for ${to}.`,
+    ``,
+    `If you were not expecting this, you can ignore this email.`,
+  ].join("\n");
 
-// ── Verification email ─────────────────────────────────────────────────────────
+  const html = `
+  <div style="font-family:system-ui,-apple-system,Segoe UI,sans-serif;max-width:520px;margin:0 auto;padding:32px;color:#16201c">
+    <p style="font-size:13px;color:#5b6863;margin:0 0 24px">${APP}</p>
+    <h1 style="font-size:20px;margin:0 0 16px">You have been added as ${article(roleLabel)}</h1>
+    <p>Hi ${name},</p>
+    <p>Your ${roleLabel} account is ready. Go to the sign-in page and choose <strong>Continue with Google</strong>, using the Google account for <strong>${escapeHtml(to)}</strong>.</p>
+    <p style="margin:28px 0">
+      <a href="${url}" style="display:inline-block;padding:12px 20px;background:#0f6e56;color:#fff;border-radius:8px;text-decoration:none;font-weight:600">Sign in with Google</a>
+    </p>
+    <p style="font-size:13px;color:#5b6863">If you were not expecting this email, you can ignore it.</p>
+  </div>`;
 
-export async function sendVerificationEmail(
-  to: string, verifyLink: string
-) {
-  await send({
-    from:    FROM,
-    to,
-    subject: `Verify your ${APP} account`,
-    html: `
-      <div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:32px">
-        <h2>Verify your email</h2>
-        <p>Click the button below to verify your email address.</p>
-        <a href="${verifyLink}" style="display:inline-block;padding:12px 24px;background:#84cc16;color:#0f172a;border-radius:8px;text-decoration:none;font-weight:700;margin:16px 0">
-          Verify Email
-        </a>
-      </div>
-    `,
-  });
-}
-
-// ── Password reset email ───────────────────────────────────────────────────────
-
-export async function sendPasswordResetEmail(
-  to: string, resetLink: string
-) {
-  await send({
-    from:    FROM,
-    to,
-    subject: `Reset your ${APP} password`,
-    html: `
-      <div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:32px">
-        <h2>Reset your password</h2>
-        <p>Click the button below to reset your password. This link expires in 1 hour.</p>
-        <a href="${resetLink}" style="display:inline-block;padding:12px 24px;background:#84cc16;color:#0f172a;border-radius:8px;text-decoration:none;font-weight:700;margin:16px 0">
-          Reset Password
-        </a>
-        <p style="color:#666;font-size:13px">If you didn't request this, ignore this email.</p>
-      </div>
-    `,
-  });
-}
-
-// ── Verification code email ────────────────────────────────────────────────────
-
-export async function sendVerificationCodeEmail(
-  to: string, code: string
-) {
-  await send({
-    from:    FROM,
-    to,
-    subject: `Your ${APP} verification code`,
-    html: `
-      <div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:32px">
-        <h2>Your verification code</h2>
-        <p style="font-size:32px;font-weight:800;letter-spacing:8px;color:#0f172a;background:#f1f5f9;padding:16px;border-radius:8px;text-align:center">
-          ${code}
-        </p>
-        <p style="color:#666;font-size:13px">This code expires in 15 minutes.</p>
-      </div>
-    `,
-  });
+  return send(to, `You have been added as ${article(roleLabel)} on ${APP}`, html, text);
 }

@@ -1,141 +1,44 @@
-# 0bit Template
+# 0bit web app template
 
-A full-stack monorepo template by Koveral. Ships with auth, role-based access, super admin and admin dashboards — ready to extend.
+The starting point for Zero Bit Studio web projects. The 0bit bootstrap
+copies this repo, names it, and deploys it to **Render** (web + API) with a
+**Neon** Postgres database. A new project comes with:
 
-## Stack
+- **A live site:** a landing page, sign-in, and a dashboard for each role.
+- **Live API docs (Swagger)** at `/api/v1/docs`.
+- **[SETUP.md](SETUP.md):** how to clone it and run it on your own machine.
 
-- **Frontend**: Next.js 16 (App Router) — `apps/web`
-- **Backend**: Express + TypeScript — `apps/api`
-- **Database**: PostgreSQL via Prisma + Supabase
-- **Monorepo**: Turborepo + pnpm workspaces
-- **Auth**: JWT + httpOnly cookies
+## Who signs in, and how
 
-## Roles
+| Role | Signs in with | Can do | Added by |
+|---|---|---|---|
+| **Super Admin** | Username + password at `/staff` (not linked anywhere) | Add, deactivate and reactivate Admins; read the activity log. Nothing else. | Seeded once (`pnpm db:seed`) |
+| **Admin** | Google | Run the product: Managers, users, content, settings, activity log | The Super Admin |
+| **Manager** | Google | An Admin's assistant: view users, prepare content. Cannot publish, change settings or manage the team. | An Admin |
+| **User** | Google, or username + password (no email or phone needed) | Their own area at `/app` | Themselves (sign-up) |
 
-| Role          | Access                              |
-|---------------|-------------------------------------|
-| `SUPER_ADMIN` | Full platform access, manages admins |
-| `ADMIN`       | Manages users, platform settings    |
-| `USER`        | Custom — add your own dashboard     |
+"User" is whatever your product calls its end users (learner, customer,
+member). Change the label in one place: [`packages/types/src/app.ts`](packages/types/src/app.ts).
 
-## Quick Start
+Adding an Admin or Manager creates the account straight away; the email is
+only a notification. Their first Google sign-in with that address activates
+them. Nobody is ever deleted: accounts are deactivated, so the activity log
+stays complete.
 
-### 1. Clone and install
+## What's in the repo
 
-```bash
-git clone https://github.com/your-org/your-repo
-cd your-repo
-pnpm install
-```
+| Path | What it is |
+|---|---|
+| `apps/web` | Next.js 16 web app: landing, sign-in, `/super`, `/admin`, `/app` |
+| `apps/api` | Express API at `/api/v1`, Swagger at `/api/v1/docs` |
+| `packages/database` | Prisma schema, migrations, seed |
+| `packages/types` | Shared roles, permissions, request schemas, `HttpStatus`, app name |
+| `.github/workflows/pipeline.yml` | The one CI/CD pipeline: checks → migrations → deploy API → deploy web → live check |
+| `render.yaml` | The two Render services (free plan) |
 
-### 2. Set up environment
+## Start here
 
-```bash
-cp .env.example .env
-```
-
-Fill in `.env`:
-
-```env
-# Database (from Supabase)
-DATABASE_URL=postgresql://...
-DIRECT_URL=postgresql://...
-
-# Auth
-JWT_SECRET=your-secret-key-here
-
-# URLs
-FRONTEND_URL=http://localhost:3000
-NEXT_PUBLIC_API_URL=http://localhost:3001/api/v1
-
-# Email (Resend)
-RESEND_API_KEY=re_...
-SENDER_EMAIL=noreply@yourdomain.com
-
-# AI (optional)
-ANTHROPIC_API_KEY=sk-ant-...
-```
-
-### 3. Start development
-
-```bash
-pnpm dev
-```
-
-- Frontend: http://localhost:3000
-- API: http://localhost:3001
-
-> The API automatically creates the database schema and seeds the super admin on first start — no manual migration steps needed.
-
-Default super admin credentials:
-- Email: `superadmin@example.com`
-- Password: `SuperAdmin123!`
-
-⚠️ **Change this password immediately after first login.**
-
-## Project Structure
-
-```
-apps/
-├── api/          Express API
-│   └── src/
-│       ├── modules/
-│       │   ├── auth/         Login, invite, verify
-│       │   ├── users/        User CRUD
-│       │   ├── admin/        Admin dashboard + user management
-│       │   ├── super-admin/  Platform stats + admin management
-│       │   └── system/       Health check
-│       ├── middleware/       Auth, roles, errors
-│       └── services/         Mail, SMS, storage
-└── web/          Next.js frontend
-    └── src/
-        ├── features/
-        │   └── auth/         Login, set-password, verify pages
-        ├── shared/
-        │   ├── components/   UI components, layout, sidebar
-        │   ├── context/      Auth, Theme
-        │   └── config/       Nav config
-        └── app/
-            ├── (auth)/       Public auth pages
-            ├── (dashboard)/  Protected dashboard pages
-            └── (marketing)/  Public landing page
-
-packages/
-├── database/     Prisma client + schema
-├── types/        Shared TypeScript types
-└── ...
-```
-
-## Customising
-
-### Add a new role
-
-1. Add to `packages/database/prisma/schema.prisma` → `enum Role`
-2. Add to `packages/types/src/enums.ts` → `Role`
-3. Add nav items to `apps/web/src/shared/config/nav.config.ts`
-4. Create dashboard pages in `apps/web/app/(dashboard)/your-role/`
-5. Create API module in `apps/api/src/modules/your-module/`
-
-### Change app name
-
-Search and replace `My App` with your project name across:
-- `apps/web/src/features/marketing/pages/LandingPage.tsx`
-- `packages/database/prisma/seed.ts`
-- `README.md`
-
-### Enable self-registration
-
-In the admin settings dashboard, toggle registration mode from `INVITE_ONLY` to `SELF_REGISTER`.
-
-## Deployment
-
-This template is configured for:
-- **Frontend**: Vercel
-- **API**: Railway
-- **Database**: Supabase
-
-Deployed automatically via the Koveral bootstrapper when you create a new project in O-Bit.
-
----
-
-Built with ❤️ by [Koveral](https://koveral.com)
+1. Run it locally: [SETUP.md](SETUP.md), Part A.
+2. Rules for working in the code: [CLAUDE.md](CLAUDE.md).
+3. Deploying, if the bootstrap didn't do it for you: [SETUP.md](SETUP.md), Part B.
+4. Sharing the development `.env` with a team: [docs/secrets.md](docs/secrets.md).

@@ -1,0 +1,278 @@
+# The ONE CI/CD pipeline.
+# Same shape as the AudioBookMasters pipeline: build shared packages once,
+# check web and API in parallel, deploy only from main after everything passes.
+# Added here: a security job, a real migration check against Postgres, API
+# tests, and an ordered deploy to Render (migrations → API → web → live check).
+# Hosting for the MVP: Render free web services + Neon free Postgres.
+
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch: {}
+
+# Least privilege: jobs can only read the repo unless they ask for more.
+permissions:
+  contents: read
+
+# A newer push to the same branch cancels the older CI run (deploys never cancel mid-way).
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  NODE_VERSION: 22
+
+jobs:
+  # ── Step 1: install once, build shared packages, cache for the next jobs ──
+  packages:
+    name: Build workspace packages
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4   # version from packageManager in package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      # Frozen: CI installs exactly what the lockfile says, nothing newer.
+      - run: pnpm install --frozen-lockfile
+
+      - name: Build @repo/types
+        run: pnpm --filter @repo/types build
+
+      # prisma generate needs no database connection, so no DB secrets in CI.
+      - name: Generate Prisma client + build @repo/database
+        run: pnpm --filter @repo/database build
+
+      - name: Cache built packages
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            node_modules
+            apps/*/node_modules
+            packages/*/node_modules
+            packages/types/dist
+            packages/database/dist
+            packages/database/generated
+          key: packages-${{ github.sha }}
+
+  # ── Step 2a: security checks ───────────────────────────────────────────────
+  security:
+    name: Security — dependencies & secrets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # full history so the secret scan sees every commit
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Audit production dependencies (fails on high / critical)
+        run: node scripts/audit.mjs   # allowlist with reasons: scripts/audit-allowlist.json
+
+      - name: Scan for committed secrets
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # ── Step 2b: migrations apply cleanly and match the schema ────────────────
+  database:
+    name: Database — migrations
+    runs-on: ubuntu-latest
+    needs: packages
+    services:
+      postgres:
+        image: postgres:18   # same major version as Neon (production)
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: app_ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U ci" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/app_ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/cache/restore@v4
+        with:
+          fail-on-cache-miss: true
+          path: |
+            node_modules
+            apps/*/node_modules
+            packages/*/node_modules
+            packages/types/dist
+            packages/database/dist
+            packages/database/generated
+          key: packages-${{ github.sha }}
+
+      - name: Apply all migrations to an empty database
+        run: pnpm --filter @repo/database migrate:deploy
+
+      # Exit code 2 = the schema has changes with no migration. Fails the build.
+      - name: Schema and migrations are in sync
+        working-directory: packages/database
+        run: npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
+
+      - name: Audit log is append-only
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "INSERT INTO \"AuditLog\" (id, action) VALUES (gen_random_uuid(), 'ci.check')"
+          if psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "DELETE FROM \"AuditLog\""; then
+            echo "AuditLog rows could be deleted"; exit 1
+          fi
+
+  # ── Step 2c: Web (Next.js) ────────────────────────────────────────────────
+  web:
+    name: Web — lint, types & build
+    runs-on: ubuntu-latest
+    needs: packages
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/cache/restore@v4
+        with:
+          fail-on-cache-miss: true
+          path: |
+            node_modules
+            apps/*/node_modules
+            packages/*/node_modules
+            packages/types/dist
+            packages/database/dist
+            packages/database/generated
+          key: packages-${{ github.sha }}
+
+      - name: Lint (web)
+        run: pnpm --filter web lint --max-warnings 0
+
+      - name: Type check (web)
+        run: pnpm --filter web check-types
+
+      - name: Build (web)
+        run: pnpm --filter web build
+
+  # ── Step 2d: API (Express) ────────────────────────────────────────────────
+  api:
+    name: API — types, tests & build
+    runs-on: ubuntu-latest
+    needs: packages
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/cache/restore@v4
+        with:
+          fail-on-cache-miss: true
+          path: |
+            node_modules
+            apps/*/node_modules
+            packages/*/node_modules
+            packages/types/dist
+            packages/database/dist
+            packages/database/generated
+          key: packages-${{ github.sha }}
+
+      - name: Type check (api)
+        run: pnpm --filter @repo/api check-types
+
+      - name: Security tests (api)
+        run: pnpm --filter @repo/api test
+
+      - name: Build (api)
+        run: pnpm --filter @repo/api build
+
+  # ── Step 3: deploy to Render (main only, everything green) ───────────────
+  # One job, strictly in order: migrations on Neon → API live → web live →
+  # the live site answers through its /api/v1 proxy. If any step fails, the
+  # steps after it do not run and the previous live version keeps serving.
+  # Render auto-deploy is OFF (render.yaml): this job is the only way to deploy.
+  deploy:
+    name: Deploy → Render
+    needs: [security, database, web, api]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    env:
+      # Neon DIRECT connection (no "-pooler" in the host): migrations need it.
+      DATABASE_URL: ${{ secrets.NEON_DIRECT_URL }}
+      DIRECT_URL: ${{ secrets.NEON_DIRECT_URL }}
+      RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      SUPER_ADMIN_EMAIL: ${{ secrets.SUPER_ADMIN_EMAIL }}
+      SUPER_ADMIN_USERNAME: ${{ secrets.SUPER_ADMIN_USERNAME }}
+      SUPER_ADMIN_PASSWORD: ${{ secrets.SUPER_ADMIN_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/cache/restore@v4
+        with:
+          fail-on-cache-miss: true
+          path: |
+            node_modules
+            apps/*/node_modules
+            packages/*/node_modules
+            packages/types/dist
+            packages/database/dist
+            packages/database/generated
+          key: packages-${{ github.sha }}
+
+      - name: Check deploy settings are present
+        run: |
+          missing=0
+          need() { [ -n "$2" ] || { echo "::error::$1 is not set on the 'production' environment"; missing=1; }; }
+          need "Secret NEON_DIRECT_URL" "$DATABASE_URL"
+          need "Secret RENDER_API_KEY" "$RENDER_API_KEY"
+          need "Variable RENDER_API_SERVICE_ID" "$RENDER_API_SERVICE_ID"
+          need "Variable RENDER_WEB_SERVICE_ID" "$RENDER_WEB_SERVICE_ID"
+          need "Variable RENDER_WEB_URL" "$RENDER_WEB_URL"
+          exit $missing
+        env:
+          RENDER_API_SERVICE_ID: ${{ vars.RENDER_API_SERVICE_ID }}
+          RENDER_WEB_SERVICE_ID: ${{ vars.RENDER_WEB_SERVICE_ID }}
+          RENDER_WEB_URL: ${{ vars.RENDER_WEB_URL }}
+
+      - name: Apply migrations to Neon
+        run: pnpm --filter @repo/database migrate:deploy
+
+      # Creates the one Super Admin if none exists; does nothing otherwise.
+      # Skipped when the SUPER_ADMIN_* secrets are not set.
+      - name: Seed the Super Admin (first deploy only)
+        if: env.SUPER_ADMIN_EMAIL != '' && env.SUPER_ADMIN_PASSWORD != ''
+        run: pnpm --filter @repo/database seed
+
+      - name: Deploy API
+        run: bash scripts/render-deploy.sh "${{ vars.RENDER_API_SERVICE_ID }}" "API"
+
+      - name: Deploy web
+        run: bash scripts/render-deploy.sh "${{ vars.RENDER_WEB_SERVICE_ID }}" "Web"
+
+      # Free instances may be waking up: retry for up to ~3 minutes.
+      - name: Live site answers (web → API)
+        run: |
+          url="${{ vars.RENDER_WEB_URL }}/api/v1/health"
+          for i in $(seq 1 18); do
+            if curl -fsS --max-time 20 "$url" | grep -q '"ok"'; then echo "Live: $url"; exit 0; fi
+            echo "  waiting for $url ($i/18)…"; sleep 10
+          done
+          echo "::error::$url did not answer"; exit 1

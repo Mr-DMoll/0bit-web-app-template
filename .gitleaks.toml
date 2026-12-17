@@ -1,0 +1,9 @@
+# Secret scan (CI: "Scan for committed secrets"). All default rules apply.
+title = "gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "SOPS-encrypted development settings are meant to be committed (docs/secrets.md)"
+paths = ['''(^|/)\.env\.enc$''']

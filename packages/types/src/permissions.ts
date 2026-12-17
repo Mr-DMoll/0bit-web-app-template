@@ -1,36 +1,25 @@
 /**
- * PERMISSIONS
- * Agency platform — O-Bit
- * These map to real actions users can perform in the system.
+ * Permissions are named actions. Every check goes through the API's single
+ * `can()` permission service; routes declare the one permission they need.
+ * Roles get permissions in roles.ts. Add your project's own permissions here
+ * (e.g. `order.refund`), then grant them to roles.
  */
 export const PERMISSIONS = {
-  // ── Super Admin ───────────────────────────────────────────
-  ADD_ADMIN:          "add_admin",
-  MANAGE_PLATFORM:    "manage_platform",
+  // Super Admin only
+  ADMIN_MANAGE:     "admin.manage",     // add / deactivate / reactivate Admins
+  ACTIVITY_VIEW:    "activity.view",    // read the activity log
 
-  // ── Admin ─────────────────────────────────────────────────
-  MANAGE_BILLING:     "manage_billing",
-  VIEW_ALL_PROJECTS:  "view_all_projects",
-  MANAGE_ALL_USERS:   "manage_all_users",
+  // Admin (some shared with Managers)
+  MANAGER_MANAGE:   "manager.manage",   // add / deactivate / reactivate Managers
+  USER_VIEW:        "user.view",        // list end users; viewing one is audited
+  USER_MANAGE:      "user.manage",      // deactivate / reactivate end users
+  SETTINGS_EDIT:    "settings.edit",
+  CONTENT_CREATE:   "content.create",   // starting points for your product's data
+  CONTENT_EDIT:     "content.edit",
+  CONTENT_PUBLISH:  "content.publish",
 
-  // ── Manager ───────────────────────────────────────────────
-  INVITE_USERS:       "invite_users",      // add developers and clients
-  CREATE_PROJECT:     "create_project",
-  MANAGE_PROJECT:     "manage_project",    // edit milestones, tasks, docs
-  APPROVE_MILESTONE:  "approve_milestone", // triggers invoice
-  VIEW_INVOICES:      "view_invoices",
-  MANAGE_DOCUMENTS:   "manage_documents",
-
-  // ── Developer ─────────────────────────────────────────────
-  VIEW_ASSIGNED_PROJECTS: "view_assigned_projects",
-  UPDATE_TASKS:       "update_tasks",
-  UPLOAD_DOCUMENTS:   "upload_documents",
-
-  // ── Client ────────────────────────────────────────────────
-  VIEW_OWN_PROJECT:   "view_own_project",
-  APPROVE_DESIGN:     "approve_design",
-  VIEW_OWN_INVOICES:  "view_own_invoices",
-  LEAVE_COMMENTS:     "leave_comments",
+  // End user
+  OWN_PROFILE_EDIT: "own_profile.edit",
 } as const;
 
-export type PermissionType = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
+export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];

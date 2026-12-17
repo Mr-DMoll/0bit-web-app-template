@@ -1,136 +1,199 @@
-# Project Setup Guide
+# Setup: run it locally, and deploy it
 
-Follow these steps **in order**. Each step must be completed before the next.
+Commands are for **PowerShell on Windows** unless marked otherwise; they work
+the same in a macOS or Linux terminal.
 
----
+## Part A — Clone and run it on your machine
 
-## Step 1 — Prerequisites (one-time, per machine)
+You need **Node 22.12 or newer**, **pnpm 9** and **Git**. You do not need to
+install Postgres: Prisma runs a local one for you.
 
-Install these tools if you don't have them:
-
-| Tool | Install |
-|---|---|
-| Node.js 22+ | https://nodejs.org |
-| pnpm | `npm install -g pnpm` |
-| GitHub CLI | https://cli.github.com |
-
-Then log into GitHub CLI:
-```bash
-gh auth login
-```
-Choose **GitHub.com → HTTPS → Login with browser**.
-
----
-
-## Step 2 — Create your `.env` file
-
-```bash
-cp .env.example .env
+```powershell
+npm install -g pnpm@9
 ```
 
-Open `.env` and fill in **all required values**:
+### 1. Clone and install
 
-| Variable | Where to get it |
-|---|---|
-| `DATABASE_URL` | Supabase → Project → Settings → Database → Connection string (Transaction mode) |
-| `JWT_SECRET` | Run: `openssl rand -base64 32` — paste the output |
-| `NEXT_PUBLIC_API_URL` | `http://localhost:3001/api/v1` for dev. Update to your Railway/Render URL for production |
-| `RESEND_API_KEY` | https://resend.com → API Keys |
-| `GOOGLE_CLIENT_ID` | https://console.cloud.google.com → APIs → Credentials |
-| `GOOGLE_CLIENT_SECRET` | Same as above |
-| `ANTHROPIC_API_KEY` | https://console.anthropic.com |
-
-> Leave `R2_*` and `AWS_*` empty unless you are using file uploads.
-
----
-
-## Step 3 — Install dependencies
-
-```bash
+```powershell
+git clone https://github.com/<owner>/<repo>.git
+cd <repo>
 pnpm install
 ```
 
----
+### 2. Create your `.env`
 
-## Step 4 — Set up the database
-
-```bash
-pnpm db:generate    # generate Prisma client
-pnpm db:push        # push schema to Supabase (dev only)
+```powershell
+Copy-Item .env.example .env
 ```
 
----
+On a team that shares an encrypted `.env.enc`, decrypt that instead (see
+[docs/secrets.md](docs/secrets.md)) and skip to step 3.
 
-## Step 5 — Push GitHub secrets for CI/CD
+Fill in `.env`. Everything else can stay as it is:
 
-This sets `DATABASE_URL`, `JWT_SECRET`, and `NEXT_PUBLIC_API_URL` as secrets in your GitHub repo so CI/CD can build and test your code automatically.
+| Setting | What to put |
+|---|---|
+| `AUTH_SECRET` | 64 random characters: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
+| `SUPER_ADMIN_EMAIL` | Any email, e.g. `superadmin@local.test` |
+| `SUPER_ADMIN_USERNAME` | Optional, e.g. `superadmin` (otherwise sign in with the email) |
+| `SUPER_ADMIN_PASSWORD` | At least 14 characters |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Optional locally. Without them the Google button says "not set up yet"; username sign-up still works. See step 6. |
 
-```bash
-pnpm setup:secrets
+`.env` is git-ignored. Never commit it, and never point it at a live database.
+
+### 3. Start a local database
+
+From `packages/database`:
+
+```powershell
+cd packages/database
+npx prisma dev --name app --detach
+npx prisma dev ls
+cd ../..
 ```
 
-You should see:
+Copy the `DATABASE_URL` it prints into `.env`, **changing `localhost` to
+`127.0.0.1`** (Node can try IPv6 and fail otherwise), for example:
+
 ```
-✅  Setting DATABASE_URL
-✅  Setting JWT_SECRET
-✅  Setting NEXT_PUBLIC_API_URL
+DATABASE_URL=postgres://postgres:postgres@127.0.0.1:51214/template1?sslmode=disable
 ```
 
-> **Troubleshooting:** If it says "could not detect repo", run:
-> ```bash
-> bash scripts/setup-github-secrets.sh YOUR_GITHUB_USERNAME/YOUR_REPO_NAME
-> ```
+After a reboot, start it again with `npx prisma dev start app` (from
+`packages/database`).
 
----
+### 4. Create the tables and the Super Admin
 
-## Step 6 — Start the development servers
+```powershell
+pnpm db:deploy
+pnpm db:seed
+```
 
-```bash
+### 5. Run it
+
+```powershell
 pnpm dev
 ```
 
-This starts both the web app (`localhost:3000`) and the API (`localhost:3001`).
+| Open | What it is |
+|---|---|
+| http://localhost:3000 | Landing page |
+| http://localhost:3000/login | Sign in or sign up (Google, or username + password) |
+| http://localhost:3000/staff | Super Admin sign-in |
+| http://localhost:3000/api/v1/docs | API docs (Swagger) |
 
----
+Try it: sign up at `/login` with a username, then sign in at `/staff` as the
+Super Admin. Locally, emails are printed in the terminal instead of sent.
 
-## Step 7 — Verify CI is passing
+### 6. Google sign-in (needed for Admins and Managers)
 
-Go to your GitHub repo → **Actions tab**.
+Admins and Managers sign in only with Google. In Google Cloud Console →
+**Google Auth Platform**:
 
-You should see a green run with 3 jobs:
-- ✅ Build Workspace Packages
-- ✅ Web — Type Check & Build
-- ✅ API — Type Check & Build
+1. Create a project, then **Branding** (app name, support email) and
+   **Audience → External**. Click **Publish app** so any Google account can
+   sign in (only name, email and photo are requested, so no review is needed).
+2. **Clients → Create client → Web application**:
+   - Authorised JavaScript origin: `http://localhost:3000`
+   - Authorised redirect URI: `http://localhost:3000/api/v1/auth/google/callback`
+3. Put the Client ID and Secret in `.env`, then restart `pnpm dev`.
 
-If any are red, check the error logs and compare your `.env` values.
+The same client can also hold your live address (Part B, step 3).
 
----
+### Checks before you push
 
-## Optional — Auto-deploy to production
-
-For automatic deployment on every push to `main`, add these secrets in GitHub:
-
-**Web → Vercel:**
-```bash
-gh secret set VERCEL_TOKEN        # vercel.com → Account Settings → Tokens
-gh secret set VERCEL_ORG_ID       # vercel.com → Team Settings → General
-gh secret set VERCEL_PROJECT_ID   # vercel.com → Project Settings → General
+```powershell
+pnpm build
+pnpm lint
+pnpm check-types
+pnpm test
 ```
 
-**API → Railway:**
-```bash
-gh secret set RAILWAY_TOKEN       # railway.app → Account → Tokens
-```
+The pipeline runs the same checks; nothing deploys unless they all pass.
 
----
+### When something goes wrong
 
-## Summary — Quick reference
+| Problem | Fix |
+|---|---|
+| `Port 3001 is not available` from `prisma dev` | Remove any `PORT=` line from `.env`; the API defaults to 3001. |
+| `ECONNREFUSED ::1` / can't reach the database | Use `127.0.0.1`, not `localhost`, in `DATABASE_URL`. Is the database running (`npx prisma dev ls`)? |
+| "The service is temporarily unavailable" when signing in | The API can't reach the database: same checks as above. |
+| API stops at start with `FATAL: invalid environment configuration` | It lists the setting that is missing or too short (usually `AUTH_SECRET`). |
+| Google says `redirect_uri_mismatch` | The redirect URI in Google must match exactly, port 3000, no trailing slash. |
+| Locked out of the Super Admin | Wait 30 minutes (5 wrong passwords lock it). |
 
-```
-cp .env.example .env     → fill in values
-pnpm install             → install packages
-pnpm db:generate         → generate Prisma types
-pnpm db:push             → sync database schema
-pnpm setup:secrets       → push secrets to GitHub
-pnpm dev                 → start local development
-```
+## Part B — Deploy (Render + Neon, free plans)
+
+The 0bit bootstrap does all of this for you. Follow it by hand only for a
+project made without the bootstrap.
+
+**How deploys work:** pushing to `main` runs `.github/workflows/pipeline.yml`.
+Every check must pass; then one job applies database migrations to Neon,
+deploys the API, deploys the web app, and checks the live site answers.
+Render's own auto-deploy is off, so only a fully green pipeline deploys, no
+matter whose GitHub account pushed.
+
+**Free plan limits:** services sleep after ~15 minutes without visitors, so the
+first visit after that takes up to a minute. Free Render databases are deleted
+after 30 days, which is why the database is Neon.
+
+### 1. Neon (database)
+
+1. Create a project in **AWS Europe (Frankfurt)**, next to Render's Frankfurt region.
+2. From **Connect**, copy two connection strings:
+   - **Pooled** (host contains `-pooler`): the API uses this.
+   - **Direct** (pooling off): migrations use this.
+
+### 2. Render (web + API)
+
+1. **New → Blueprint**, connect your GitHub repo. Render reads `render.yaml`
+   and proposes `app-api` and `app-web` (rename them in `render.yaml` first if you like).
+2. Fill in:
+
+   | Service | Setting | Value |
+   |---|---|---|
+   | app-api | `DATABASE_URL` | Neon **pooled** string |
+   | app-api | `FRONTEND_URL` | the web service's URL, e.g. `https://app-web.onrender.com` |
+   | app-api | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | from Google Cloud |
+   | app-api | `RESEND_API_KEY`, `SENDER_EMAIL` | optional; blank = no emails |
+   | app-web | `API_ORIGIN` | the API service's URL, e.g. `https://app-api.onrender.com` |
+
+   Render generates `AUTH_SECRET`. If Render gave a service a different URL
+   (it adds a suffix when a name is taken), use the real one.
+3. Check **Settings → Build & Deploy → Auto-Deploy** is **Off** on both.
+4. Copy each service's ID (`srv-…`, in its URL) and create an **API key**
+   (Account Settings → API Keys) with **Services: read** and **Deploys: read + run** only.
+
+### 3. Google Cloud
+
+Add the live web address to the same OAuth client:
+- Authorised JavaScript origin: `https://<web-url>`
+- Authorised redirect URI: `https://<web-url>/api/v1/auth/google/callback`
+
+### 4. GitHub (pipeline settings)
+
+Repo → **Settings → Environments → `production`** (create it if missing):
+
+| Type | Name | Value |
+|---|---|---|
+| Secret | `NEON_DIRECT_URL` | Neon **direct** string |
+| Secret | `RENDER_API_KEY` | Render API key |
+| Secret | `SUPER_ADMIN_EMAIL` | Super Admin email (first deploy) |
+| Secret | `SUPER_ADMIN_PASSWORD` | ≥ 14 characters, not your local one (first deploy) |
+| Secret | `SUPER_ADMIN_USERNAME` | optional |
+| Variable | `RENDER_API_SERVICE_ID` | `srv-…` of app-api |
+| Variable | `RENDER_WEB_SERVICE_ID` | `srv-…` of app-web |
+| Variable | `RENDER_WEB_URL` | the web service's URL |
+
+Or from Git Bash with the GitHub CLI: `bash scripts/setup-github-secrets.sh`.
+
+The seed only creates the Super Admin if none exists, so it is safe on every
+deploy. After the first sign-in you can delete `SUPER_ADMIN_PASSWORD`.
+
+### 5. Deploy
+
+Push to `main`, or re-run the pipeline from the **Actions** tab. When it's green:
+
+- Site: `https://<web-url>`
+- API docs: `https://<web-url>/api/v1/docs`
+- Super Admin: `https://<web-url>/staff`

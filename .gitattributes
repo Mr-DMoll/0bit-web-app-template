@@ -1,0 +1,3 @@
+# SOPS-encrypted files are byte-sensitive: never let git change their line
+# endings on checkout or commit, or decryption fails on another machine.
+*.env.enc -text

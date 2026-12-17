@@ -1,10 +1,8 @@
-import { Request, Response, NextFunction } from "express";
+import { Request, Response, NextFunction, RequestHandler } from "express";
 
-/**
- * Wraps async functions to catch errors and pass them to the global error handler.
- */
-export const catchAsync = (fn: Function) => {
-  return (req: Request, res: Response, next: NextFunction) => {
+/** Forwards a rejected promise from an async handler to the error middleware. */
+export const catchAsync =
+  (fn: (req: Request, res: Response, next: NextFunction) => Promise<unknown>): RequestHandler =>
+  (req, res, next) => {
     fn(req, res, next).catch(next);
   };
-};

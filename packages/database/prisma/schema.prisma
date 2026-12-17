@@ -1,3 +1,10 @@
+// Database schema (0bit web app template).
+// Conventions (CLAUDE.md): UUID ids, timestamptz, no hard deletes of
+// business data, every schema change goes through `prisma migrate`.
+//
+// The template ships identity + access + audit. Add your project's own
+// tables below them, each through a migration.
+
 generator client {
   provider = "prisma-client"
   output   = "../generated"
@@ -7,6 +14,12 @@ datasource db {
   provider = "postgresql"
 }
 
+// ── Identity ─────────────────────────────────────────────────────────────────
+
+/// SUPER_ADMIN: one account, only manages Admins.
+/// ADMIN: runs the product. MANAGER: an Admin's assistant (subset of Admin).
+/// USER: the product's end user (a learner, customer, member…; the label is
+/// set in packages/types/src/app.ts).
 enum Role {
   SUPER_ADMIN
   ADMIN
@@ -14,91 +27,119 @@ enum Role {
   USER
 }
 
-enum AccountStatus {
-  PENDING
+/// Accounts are deactivated, never deleted (the activity log refers to them).
+enum UserStatus {
+  INVITED
   ACTIVE
-  SUSPENDED
-  DELETED
+  DEACTIVATED
 }
 
-enum RegistrationMode {
-  INVITE_ONLY
-  SELF_REGISTER
-  SELF_REGISTER_AUTO
+enum AuthProvider {
+  PASSWORD
+  GOOGLE
 }
 
+/// A login identity, for every role.
 model User {
-  id            String        @id @default(cuid())
-  email         String        @unique
-  password      String
-  role          Role          @default(USER)
-  accountStatus AccountStatus @default(PENDING)
+  id     String     @id @default(uuid()) @db.Uuid
+  role   Role
+  status UserStatus @default(ACTIVE)
 
-  firstName            String?
-  lastName             String?
-  displayName          String?
-  avatarUrl            String?
-  phone                String?
-  verificationCode     String?
-  verificationExpires  DateTime?
-  passwordResetToken   String?
-  passwordResetExpires DateTime?
-  lastActiveAt         DateTime?
+  /// Staff and Google users have an email; username-only users do not.
+  email    String? @unique
+  /// Username-only users and the Super Admin. Stored lower-case.
+  username String? @unique
 
-  city        String?
-  country     String?
-  language    String?
-  dateOfBirth DateTime?
+  passwordHash String?
+  googleId     String? @unique
 
-  googleId           String?   @unique
-  googleRefreshToken String?
+  firstName String?
+  lastName  String?
+  avatarUrl String?
 
-  invitedById String?
-  invitedBy   User?   @relation("UserInvites", fields: [invitedById], references: [id])
-  invitees    User[]  @relation("UserInvites")
-  auditLogs     AuditLog[]
-  notifications Notification[]
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  // Brute-force protection (per account; IP limits are in the API).
+  failedLoginCount Int       @default(0)
+  lockedUntil      DateTime? @db.Timestamptz(3)
 
-  @@index([email])
-  @@index([role])
-  @@index([googleId])
+  lastLoginAt DateTime? @db.Timestamptz(3)
+
+  // Invitations (Admins and Managers)
+  invitedById     String?   @db.Uuid
+  invitedBy       User?     @relation("UserInvites", fields: [invitedById], references: [id], onDelete: Restrict)
+  invitees        User[]    @relation("UserInvites")
+  invitedAt       DateTime? @db.Timestamptz(3)
+
+  deactivatedAt   DateTime? @db.Timestamptz(3)
+  deactivatedById String?   @db.Uuid
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  sessions     Session[]
+  auditEntries AuditLog[]
+
+  @@index([role, status])
 }
 
-model AuditLog {
-  id        String   @id @default(cuid())
-  userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  action    String
-  meta      Json?
-  ip        String?
-  userAgent String?
-  createdAt DateTime @default(now())
+/// Server-side session. The cookie holds a random token; only its SHA-256
+/// hash is stored, so a database leak does not leak live sessions.
+model Session {
+  id         String    @id @default(uuid()) @db.Uuid
+  tokenHash  String    @unique
+  userId     String    @db.Uuid
+  user       User      @relation(fields: [userId], references: [id], onDelete: Restrict)
+  provider   AuthProvider
+  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
+  lastSeenAt DateTime  @default(now()) @db.Timestamptz(3)
+  /// Absolute expiry; idle expiry is enforced from lastSeenAt.
+  expiresAt  DateTime  @db.Timestamptz(3)
+  revokedAt  DateTime? @db.Timestamptz(3)
+  ip         String?
+  userAgent  String?
 
   @@index([userId])
+  @@index([expiresAt])
+}
+
+// ── Audit + events (module `audit`) ──────────────────────────────────────────
+
+/// Every staff change and every security event. Never deleted; actors are
+/// never deleted either (Restrict), so history stays complete.
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  actorId    String?  @db.Uuid
+  actor      User?    @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  action     String
+  targetType String?
+  targetId   String?
+  before     Json?
+  after      Json?
+  ip         String?
+  userAgent  String?
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([actorId])
+  @@index([action])
   @@index([createdAt])
 }
 
-model Notification {
-  id        String   @id @default(cuid())
-  userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  title     String
-  body      String
-  read      Boolean  @default(false)
-  link      String?
-  createdAt DateTime @default(now())
+/// Append-only domain events. Needed for future reporting; cannot be backfilled.
+model DomainEvent {
+  id          String   @id @default(uuid()) @db.Uuid
+  type        String
+  aggregateId String?
+  payload     Json?
+  occurredAt  DateTime @default(now()) @db.Timestamptz(3)
 
-  @@index([userId])
-  @@index([userId, read])
+  @@index([type, occurredAt])
 }
 
+// ── Settings ─────────────────────────────────────────────────────────────────
+
 model SystemSetting {
-  id        String   @id @default(cuid())
-  key       String   @unique
-  value     String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  updatedBy String?  @db.Uuid
 }

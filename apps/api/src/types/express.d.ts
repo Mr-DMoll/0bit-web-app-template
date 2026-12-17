@@ -1,14 +1,17 @@
-import { Role } from "@repo/types";
+import type { Role, UserStatus } from "@repo/types";
 
 declare global {
   namespace Express {
     interface Request {
-      user?: {
-        userId: string;
-        role:   Role;
-        email:  string;
+      /** Set by `loadSession` when a valid session cookie is present. */
+      auth?: {
+        sessionId: string;
+        user: {
+          id:     string;
+          role:   Role;
+          status: UserStatus;
+        };
       };
-      auditLogged?: boolean;
     }
   }
 }

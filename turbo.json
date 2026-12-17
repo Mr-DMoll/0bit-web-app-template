@@ -1,38 +1,30 @@
 {
   "$schema": "https://turbo.build/schema.json",
   "ui": "tui",
-  "globalEnv": ["NODE_ENV", "NEXT_PUBLIC_API_URL", "DATABASE_URL", "DIRECT_URL"],
+  "globalEnv": ["NODE_ENV", "API_ORIGIN"],
   "tasks": {
     "generate": {
       "dependsOn": ["^generate"],
-      "inputs": ["../../packages/database/prisma/schema.prisma"],
-      "cache": true,
-      "env": ["DATABASE_URL", "DIRECT_URL"]
+      "inputs": ["prisma/schema.prisma"],
+      "outputs": ["generated/**"],
+      "cache": true
     },
     "build": {
       "dependsOn": ["^build", "generate"],
-      "inputs": ["$TURBO_DEFAULT$", ".env*"],
-      "outputs": ["dist/**", ".next/**", "!.next/cache/**"],
-      "env": [
-        "NODE_ENV",
-        "DATABASE_URL",
-        "DIRECT_URL",
-        "AWS_ACCESS_KEY_ID",
-        "AWS_SECRET_ACCESS_KEY",
-        "AWS_REGION",
-        "AWS_BUCKET_NAME",
-        "NEXT_PUBLIC_API_URL"
-      ]
+      "inputs": ["$TURBO_DEFAULT$"],
+      "outputs": ["dist/**", ".next/**", "!.next/cache/**"]
     },
     "lint": {
-      "dependsOn": ["^lint"]
+      "dependsOn": ["^build"]
     },
-    "type-check": {
-      "dependsOn": ["build"],
-      "cache": true
+    "check-types": {
+      "dependsOn": ["^build"]
+    },
+    "test": {
+      "dependsOn": ["^build"]
     },
     "dev": {
-      "dependsOn": ["^generate"],
+      "dependsOn": ["^build"],
       "cache": false,
       "persistent": true
     }

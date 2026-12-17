@@ -1,36 +1,28 @@
-import { PERMISSIONS, PermissionType } from "./permissions.js";
+import { PERMISSIONS as P, Permission } from "./permissions.js";
 import { Role } from "./enums.js";
 
-export const USER_ROLES = Role;
-export type UserRoleType = Role;
-
-export const ROLE_PERMISSIONS: Record<UserRoleType, PermissionType[]> = {
-  SUPER_ADMIN: [
-    PERMISSIONS.ADD_ADMIN,
-    PERMISSIONS.MANAGE_PLATFORM,
-    PERMISSIONS.MANAGE_ALL_USERS,
-    PERMISSIONS.VIEW_ALL_PROJECTS,
+/** Role → permissions. The Super Admin deliberately holds nothing else. */
+export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
+  [Role.SUPER_ADMIN]: [P.ADMIN_MANAGE, P.ACTIVITY_VIEW],
+  [Role.ADMIN]: [
+    P.MANAGER_MANAGE, P.USER_VIEW, P.USER_MANAGE, P.SETTINGS_EDIT, P.ACTIVITY_VIEW,
+    P.CONTENT_CREATE, P.CONTENT_EDIT, P.CONTENT_PUBLISH,
   ],
-  ADMIN: [
-    PERMISSIONS.MANAGE_ALL_USERS,
-    PERMISSIONS.INVITE_USERS,
-    PERMISSIONS.VIEW_ALL_PROJECTS,
-    PERMISSIONS.MANAGE_BILLING,
-  ],
-  MANAGER: [
-    PERMISSIONS.INVITE_USERS,
-    PERMISSIONS.CREATE_PROJECT,
-    PERMISSIONS.MANAGE_PROJECT,
-    PERMISSIONS.APPROVE_MILESTONE,
-    PERMISSIONS.VIEW_INVOICES,
-    PERMISSIONS.MANAGE_DOCUMENTS,
-  ],
-  USER: [
-    PERMISSIONS.VIEW_OWN_PROJECT,
-  ],
+  // An Admin's assistant: can see users and prepare content, cannot publish,
+  // change settings or manage the team.
+  [Role.MANAGER]: [P.USER_VIEW, P.CONTENT_CREATE, P.CONTENT_EDIT],
+  [Role.USER]:    [P.OWN_PROFILE_EDIT],
 };
 
-export const hasPermission = (
-  role: UserRoleType,
-  permission: PermissionType,
-): boolean => (ROLE_PERMISSIONS[role] ?? []).includes(permission);
+export const roleHasPermission = (role: Role, permission: Permission): boolean =>
+  (ROLE_PERMISSIONS[role] ?? []).includes(permission);
+
+/** Where each role lands after sign-in. Managers share the Admin area; the nav shows only what they may use. */
+export const HOME_BY_ROLE: Record<Role, string> = {
+  [Role.SUPER_ADMIN]: "/super",
+  [Role.ADMIN]:       "/admin",
+  [Role.MANAGER]:     "/admin",
+  [Role.USER]:        "/app",
+};
+
+export const STAFF_ROLES: readonly Role[] = [Role.SUPER_ADMIN, Role.ADMIN, Role.MANAGER];
