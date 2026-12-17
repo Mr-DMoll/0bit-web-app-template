@@ -147,25 +147,36 @@ token, so it works whoever pushed: teammates need GitHub access only.
 1. **New Project → Empty project**, name it `kiln`.
 2. Create two **Empty Services**: `kiln-api` and `kiln-web`. Don't connect the
    GitHub repo to either: the pipeline uploads each green commit.
-3. In each service's **Settings**:
-   - **Config file** (Config-as-code): `/apps/api/railway.toml` for `kiln-api`,
-     `/apps/web/railway.toml` for `kiln-web`. Leave **Root Directory** empty.
-   - **Networking → Generate Domain.** These are the two public addresses,
-     e.g. `https://kiln-api-production.up.railway.app` and `https://kiln-web-production.up.railway.app`.
-   - Region: **EU West** is closest to Neon's Frankfurt.
+   (Railway may create them for you from the repo as `@repo/api` and `web`:
+   rename them with right-click → Config → Name, and **Disconnect** the repo
+   under Settings → Source.)
+3. In each service's **Settings** (Railway's config files are deprecated from
+   2027, so the commands live here; `apps/*/railway.toml` keep a copy):
+
+   | Setting | `kiln-api` | `kiln-web` |
+   |---|---|---|
+   | Root Directory | `/` | `/` |
+   | Custom Build Command | `pnpm install --frozen-lockfile --prod=false && pnpm turbo run build --filter=@repo/api` | `pnpm install --frozen-lockfile --prod=false && pnpm turbo run build --filter=web` |
+   | Custom Start Command | `cd apps/api && NODE_ENV=production node dist/server.js` | `cd apps/web && NODE_ENV=production pnpm exec next start` |
+   | Healthcheck Path | `/api/v1/health` | `/` |
+
+   `@repo/api` and `web` are the package names in the code, not the
+   Railway names. Then **Networking → Generate Domain** with port **8080**
+   on each.
 4. **Variables** on `kiln-api`:
 
    | Variable | Value |
    |---|---|
    | `DATABASE_URL` | Neon **pooled** string |
-   | `AUTH_SECRET` | 64 random hex characters: `openssl rand -hex 32` |
+   | `AUTH_SECRET` | `${{ secret(64, "abcdef0123456789") }}` (Railway generates it), or `openssl rand -hex 32` |
    | `FRONTEND_URL` | the `kiln-web` address |
    | `TRUST_PROXY` | `1` |
+   | `PORT` | `8080` (the domain's port) |
    | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | from Google Cloud |
    | `RESEND_API_KEY`, `SENDER_EMAIL` | optional; blank = no emails |
 
    **Variables** on `kiln-web`: `API_ORIGIN` = the `kiln-api` address (no
-   trailing slash). It is read at build time.
+   trailing slash; read at build time) and `PORT` = `8080`.
 
    Don't add `NODE_ENV` to either: the builds need dev dependencies, and the
    start commands set it.

@@ -1,6 +1,7 @@
-# Railway: the API service (kiln-api). In the service's Settings, set
-# "Config file" to /apps/api/railway.toml and leave Root Directory empty
-# (commands run from the repo root). Don't connect the GitHub repo: the
+# Railway: the API service (kiln-api). Railway's config files are deprecated
+# from 2027, so these commands are also set in the service's Settings
+# (SETUP.md Part B); keep the two in step. Commands run from the repo root.
+# Don't connect the GitHub repo: the
 # pipeline uploads each green commit with `railway up`. Migrations and the
 # Super Admin seed run in the pipeline, against Neon, before this deploy.
 #

@@ -1,6 +1,7 @@
-# Railway: the web service (kiln-web). In the service's Settings, set
-# "Config file" to /apps/web/railway.toml and leave Root Directory empty
-# (commands run from the repo root). Don't connect the GitHub repo: the
+# Railway: the web service (kiln-web). Railway's config files are deprecated
+# from 2027, so these commands are also set in the service's Settings
+# (SETUP.md Part B); keep the two in step. Commands run from the repo root.
+# Don't connect the GitHub repo: the
 # pipeline uploads each green commit with `railway up`.
 #
 # API_ORIGIN must be set on this service before it builds: Next.js fixes the
