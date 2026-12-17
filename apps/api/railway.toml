@@ -1,7 +1,8 @@
-# Railway: the API service (kiln-api). Deploys come only from the pipeline
-# (`railway up` after every check passes); don't connect the GitHub repo to
-# this service, or it would also deploy on every push without the checks.
-# Migrations and the Super Admin seed run in the pipeline before this deploy.
+# Railway: the API service (kiln-api). In the service's Settings, set
+# "Config file" to /apps/api/railway.toml and leave Root Directory empty
+# (commands run from the repo root). Don't connect the GitHub repo: the
+# pipeline uploads each green commit with `railway up`. Migrations and the
+# Super Admin seed run in the pipeline, against Neon, before this deploy.
 #
 # --prod=false: dev dependencies (TypeScript, Prisma CLI) are needed to build.
 # NODE_ENV is set only at start, for the same reason: don't add NODE_ENV to the

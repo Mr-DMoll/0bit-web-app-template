@@ -2,8 +2,8 @@
 
 The starting point for Zero Bit Studio web projects, shipped with the design
 of **Kiln**, a fictional demo product. The 0bit bootstrap copies this repo,
-names it, and deploys it: the web app to **Vercel**, the API and its
-Postgres database to **Railway**. A new project comes with:
+names it, and deploys it: the web app and the API to **Railway**, with a
+**Neon** Postgres database. A new project comes with:
 
 - **A live site:** a landing page, sign-in, and a dashboard for each role.
 - **Live API docs (Swagger)** at `/api/v1/docs`.
@@ -35,7 +35,7 @@ stays complete.
 | `packages/database` | Prisma schema, migrations, seed |
 | `packages/types` | Shared roles, permissions, request schemas, `HttpStatus`, app name |
 | `.github/workflows/pipeline.yml` | The one CI/CD pipeline: checks → migrations → deploy API → deploy web → live check |
-| `railway.toml`, `apps/web/vercel.json` | How Railway builds the API; Vercel deploys only from the pipeline |
+| `apps/api/railway.toml`, `apps/web/railway.toml` | How Railway builds and starts each service |
 
 ## Start here
 

@@ -2,7 +2,7 @@
 # Same shape as the AudioBookMasters pipeline: build shared packages once,
 # check web and API in parallel, deploy only from main after everything passes.
 # Added here: a security job, a real migration check against Postgres, API
-# tests, and an ordered deploy: migrations → API on Railway → web on Vercel
+# tests, and an ordered deploy: migrations on Neon → API and web on Railway
 # → live check.
 
 name: CI/CD
@@ -90,7 +90,7 @@ jobs:
     needs: packages
     services:
       postgres:
-        image: postgres:18   # migrations must apply cleanly to an empty Postgres
+        image: postgres:18   # same major version as Neon (production)
         env:
           POSTGRES_USER: ci
           POSTGRES_PASSWORD: ci
@@ -198,12 +198,13 @@ jobs:
         run: pnpm --filter @repo/api build
 
   # ── Step 3: deploy (main only, everything green) ──────────────────────────
-  # Order: migrations + seed → API on Railway → web on Vercel → live check.
-  # Neither host deploys on its own (Railway has no GitHub link; apps/web/
-  # vercel.json turns Vercel's Git deploys off), so only a green run deploys,
-  # whoever pushed. Settings: SETUP.md Part B. With none set, the job skips.
+  # Order: migrations + seed on Neon → API on Railway → web on Railway → live
+  # check. Railway services are not linked to GitHub, so only a green run
+  # deploys. The pipeline deploys with a Railway project token, so it works
+  # whoever pushed: collaborators need GitHub access only. Settings: SETUP.md
+  # Part B. With none set, the job skips.
   deploy:
-    name: Deploy → Railway (API) + Vercel (web)
+    name: Deploy → Railway (API + web)
     needs: [security, database, web, api]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
@@ -212,13 +213,12 @@ jobs:
       group: deploy-production
       cancel-in-progress: false
     env:
-      # Railway Postgres PUBLIC connection string (DATABASE_PUBLIC_URL): CI is outside Railway's network.
-      DATABASE_URL: ${{ secrets.DATABASE_PUBLIC_URL }}
+      # Neon DIRECT connection (no "-pooler" in the host): migrations need it.
+      DATABASE_URL: ${{ secrets.NEON_DIRECT_URL }}
+      DIRECT_URL: ${{ secrets.NEON_DIRECT_URL }}
       RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
-      RAILWAY_SERVICE: ${{ vars.RAILWAY_SERVICE }}
-      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-      VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
-      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+      RAILWAY_API_SERVICE: ${{ vars.RAILWAY_API_SERVICE }}
+      RAILWAY_WEB_SERVICE: ${{ vars.RAILWAY_WEB_SERVICE }}
       WEB_URL: ${{ vars.WEB_URL }}
       SUPER_ADMIN_EMAIL: ${{ secrets.SUPER_ADMIN_EMAIL }}
       SUPER_ADMIN_USERNAME: ${{ secrets.SUPER_ADMIN_USERNAME }}
@@ -229,9 +229,8 @@ jobs:
         id: cfg
         run: |
           set=0; missing=""
-          for pair in "Secret DATABASE_PUBLIC_URL=$DATABASE_URL" "Secret RAILWAY_TOKEN=$RAILWAY_TOKEN" \
-                      "Variable RAILWAY_SERVICE=$RAILWAY_SERVICE" "Secret VERCEL_TOKEN=$VERCEL_TOKEN" \
-                      "Variable VERCEL_ORG_ID=$VERCEL_ORG_ID" "Variable VERCEL_PROJECT_ID=$VERCEL_PROJECT_ID" \
+          for pair in "Secret NEON_DIRECT_URL=$DATABASE_URL" "Secret RAILWAY_TOKEN=$RAILWAY_TOKEN" \
+                      "Variable RAILWAY_API_SERVICE=$RAILWAY_API_SERVICE" "Variable RAILWAY_WEB_SERVICE=$RAILWAY_WEB_SERVICE" \
                       "Variable WEB_URL=$WEB_URL"; do
             if [ -n "${pair#*=}" ]; then set=$((set+1)); else missing="$missing ${pair%%=*};"; fi
           done
@@ -265,7 +264,7 @@ jobs:
             packages/database/generated
           key: packages-${{ github.sha }}-${{ github.run_id }}
 
-      - name: Apply migrations
+      - name: Apply migrations to Neon
         if: steps.cfg.outputs.enabled == 'true'
         run: pnpm --filter @repo/database migrate:deploy
 
@@ -274,18 +273,17 @@ jobs:
         if: steps.cfg.outputs.enabled == 'true' && env.SUPER_ADMIN_EMAIL != '' && env.SUPER_ADMIN_PASSWORD != ''
         run: pnpm --filter @repo/database seed
 
-      # Uploads this commit and builds it with railway.toml; --ci streams the
-      # build log and fails the job if the build fails.
-      - name: Deploy API to Railway
+      # Uploads this commit; Railway builds it with the service's railway.toml.
+      # --ci streams the build log and fails the job if the build fails.
+      - name: Deploy API
         if: steps.cfg.outputs.enabled == 'true'
-        run: npx -y @railway/cli@latest up --service "$RAILWAY_SERVICE" --ci
+        run: npx -y @railway/cli@latest up --service "$RAILWAY_API_SERVICE" --ci
 
-      # Run from the repo root: the Vercel project's Root Directory is apps/web.
-      - name: Deploy web to Vercel
+      - name: Deploy web
         if: steps.cfg.outputs.enabled == 'true'
-        run: npx -y vercel@latest deploy --prod --yes --token "$VERCEL_TOKEN"
+        run: npx -y @railway/cli@latest up --service "$RAILWAY_WEB_SERVICE" --ci
 
-      # The API may still be starting after its build: retry for up to ~5 minutes.
+      # Services may still be starting after their builds: retry for ~5 minutes.
       - name: Live site answers (web → API)
         if: steps.cfg.outputs.enabled == 'true'
         run: |

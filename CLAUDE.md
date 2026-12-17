@@ -43,7 +43,7 @@ Rules:
 | Shared | `packages/types`: roles, permissions, Zod request schemas, response types, `HttpStatus`, `APP` |
 | Tests | Vitest + Supertest (`apps/api/test`), no database needed |
 | API docs | Swagger UI at `/api/v1/docs`, spec at `/api/v1/openapi.json` |
-| Hosting | Web on Vercel (project `kiln`), API + Postgres on Railway (project `kiln`: `kiln-api`, `kiln-db`). Only the pipeline deploys (`.github/workflows/pipeline.yml`): migrations → API → web → live check. Setup: SETUP.md Part B. |
+| Hosting | Railway project `kiln` with two services, `kiln-api` and `kiln-web`; Postgres on Neon. Only the pipeline deploys (`.github/workflows/pipeline.yml`): migrations → API → web → live check, with a Railway project token, so any collaborator's green push deploys. Setup: SETUP.md Part B. |
 
 Layout of the web app:
 - `/` landing, `/login` sign-in and sign-up, `/staff` Super Admin sign-in.
@@ -75,7 +75,7 @@ To rebrand: change the tokens, fonts, `BrandMark`, `APP` and the two content fil
 - **Brute force.** Per-IP rate limits plus per-account lockout. Constant-time password checks. Super Admin password ≥ 14 characters.
 - **Authorisation.** One `can(actor, permission)` in `modules/identity/permission.service.ts`; routes use `requirePermission`. Pages are also guarded server-side in each area's layout.
 - **Audit.** `AuditLog` and `DomainEvent` are append-only (database triggers in the first migration). Every staff action, every sign-in and every view of one person's record is logged.
-- **Secrets** live in environment variables only. Never commit `.env`. A team shares its development `.env` encrypted (`docs/secrets.md`). Production secrets live only in Railway, Vercel and GitHub.
+- **Secrets** live in environment variables only. Never commit `.env`. A team shares its development `.env` encrypted (`docs/secrets.md`). Production secrets live only in Railway and GitHub.
 - **Never point a local `.env` at a live database.**
 
 ## 5. Rules for working in this repo
@@ -85,7 +85,7 @@ To rebrand: change the tokens, fonts, `BrandMark`, `APP` and the two content fil
 - **HTTP status codes by name only:** `HttpStatus.*` from `packages/types/src/http.ts`, never `404`. `test/http-status-names.test.ts` enforces it.
 - Request bodies are validated with Zod schemas from `packages/types`, shared by the web app and the API.
 - Errors: throw `AppError(message, HttpStatus.X, code)`. Only `AppError` messages reach users; any other error becomes a generic "unexpected error".
-- **Run `pnpm build` before pushing,** not just type checks: it is what CI, Railway and Vercel run.
+- **Run `pnpm build` before pushing,** not just type checks: it is what CI and Railway run.
 - `packages/types` compiles itself on `pnpm install` (its `prepare` script), so a host that only runs the web app's `next build` (Vercel with root `apps/web`) still finds `@repo/types`. Keep that script.
 - Use `TODO(decision): <question>` for anything waiting on a client decision; don't guess.
 - Don't store real personal data in seeds, fixtures or logs.

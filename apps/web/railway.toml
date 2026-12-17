@@ -1,0 +1,17 @@
+# Railway: the web service (kiln-web). In the service's Settings, set
+# "Config file" to /apps/web/railway.toml and leave Root Directory empty
+# (commands run from the repo root). Don't connect the GitHub repo: the
+# pipeline uploads each green commit with `railway up`.
+#
+# API_ORIGIN must be set on this service before it builds: Next.js fixes the
+# /api/v1 proxy at build time. `next start` listens on Railway's $PORT.
+
+[build]
+buildCommand = "pnpm install --frozen-lockfile --prod=false && pnpm turbo run build --filter=web"
+
+[deploy]
+startCommand = "cd apps/web && NODE_ENV=production pnpm exec next start"
+healthcheckPath = "/"
+healthcheckTimeout = 60
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 3

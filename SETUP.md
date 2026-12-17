@@ -122,56 +122,55 @@ The pipeline runs the same checks; nothing deploys unless they all pass.
 | Google says `redirect_uri_mismatch` | The redirect URI in Google must match exactly, port 3000, no trailing slash. |
 | Locked out of the Super Admin | Wait 30 minutes (5 wrong passwords lock it). |
 
-## Part B — Deploy (Vercel web, Railway API + database)
+## Part B — Deploy (Railway web + API, Neon database)
 
 The 0bit bootstrap does all of this for you. Follow it by hand only for a
 project made without the bootstrap. Names below use `kiln`; use your
 project's name.
 
 **How deploys work:** pushing to `main` runs `.github/workflows/pipeline.yml`.
-Every check must pass; then one job applies migrations to the Railway
-database, seeds the Super Admin (first time only), deploys the API to Railway,
-deploys the web app to Vercel, and checks the live site answers. Neither host
-deploys on its own, so only a fully green pipeline deploys, whoever pushed.
-Teammates need GitHub access only, not Railway or Vercel seats.
+Every check must pass; then one job applies migrations to Neon, seeds the
+Super Admin (first time only), deploys the API, deploys the web app, and
+checks the live site answers. The Railway services aren't linked to GitHub,
+so only a fully green pipeline deploys. It deploys with a Railway project
+token, so it works whoever pushed: teammates need GitHub access only.
 
-### 1. Railway (API + database)
+### 1. Neon (database)
+
+1. Create a project named `kiln`, region **AWS Europe (Frankfurt)**.
+2. From **Connect**, copy two connection strings, exactly as shown:
+   - **Pooled** (host contains `-pooler`): the API uses this.
+   - **Direct** (pooling off): migrations use this.
+
+### 2. Railway (web + API)
 
 1. **New Project → Empty project**, name it `kiln`.
-2. **+ Create → Database → PostgreSQL**; rename the service `kiln-db`.
-3. **+ Create → Empty Service**; name it `kiln-api`. Don't connect the GitHub
-   repo: the pipeline uploads each green commit (`railway.toml` says how to build it).
-4. On `kiln-api` → **Variables**:
+2. Create two **Empty Services**: `kiln-api` and `kiln-web`. Don't connect the
+   GitHub repo to either: the pipeline uploads each green commit.
+3. In each service's **Settings**:
+   - **Config file** (Config-as-code): `/apps/api/railway.toml` for `kiln-api`,
+     `/apps/web/railway.toml` for `kiln-web`. Leave **Root Directory** empty.
+   - **Networking → Generate Domain.** These are the two public addresses,
+     e.g. `https://kiln-api-production.up.railway.app` and `https://kiln-web-production.up.railway.app`.
+   - Region: **EU West** is closest to Neon's Frankfurt.
+4. **Variables** on `kiln-api`:
 
    | Variable | Value |
    |---|---|
-   | `DATABASE_URL` | `${{kiln-db.DATABASE_URL}}` (Railway's private network) |
+   | `DATABASE_URL` | Neon **pooled** string |
    | `AUTH_SECRET` | 64 random hex characters: `openssl rand -hex 32` |
-   | `FRONTEND_URL` | the Vercel address, e.g. `https://kiln.vercel.app` |
+   | `FRONTEND_URL` | the `kiln-web` address |
    | `TRUST_PROXY` | `1` |
    | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | from Google Cloud |
    | `RESEND_API_KEY`, `SENDER_EMAIL` | optional; blank = no emails |
 
-   Don't add `NODE_ENV`: the build needs dev dependencies, and the start
-   command sets it.
-5. `kiln-api` → **Settings → Networking → Generate Domain**. This is the API's
-   address (e.g. `https://kiln-api-production.up.railway.app`).
-6. `kiln-db` → **Variables**: copy `DATABASE_PUBLIC_URL` (for GitHub, step 4).
-7. **Project Settings → Tokens → Create** a token for the `production`
+   **Variables** on `kiln-web`: `API_ORIGIN` = the `kiln-api` address (no
+   trailing slash). It is read at build time.
+
+   Don't add `NODE_ENV` to either: the builds need dev dependencies, and the
+   start commands set it.
+5. **Project Settings → Tokens → Create** a token for the `production`
    environment (for GitHub, step 4).
-
-### 2. Vercel (web)
-
-1. **Add New → Project**, import the GitHub repo, name it `kiln`.
-2. **Root Directory:** `apps/web`. Framework: Next.js (detected).
-3. **Environment Variables:** `API_ORIGIN` = the Railway API address from
-   step 1.5 (no trailing slash). It is also read at build time.
-4. Deploy once from the dashboard if it offers to; after that
-   `apps/web/vercel.json` turns Vercel's own Git deploys off and the pipeline
-   deploys.
-5. Copy the **Project ID** (Project → Settings → General) and the **Team ID**
-   (Team → Settings → General), and create a **token** (Account Settings →
-   Tokens), all for GitHub, step 4.
 
 ### 3. Google Cloud
 
@@ -185,16 +184,14 @@ Repo → **Settings → Environments → `production`** (create it if missing):
 
 | Type | Name | Value |
 |---|---|---|
-| Secret | `DATABASE_PUBLIC_URL` | `kiln-db`'s `DATABASE_PUBLIC_URL` |
+| Secret | `NEON_DIRECT_URL` | Neon **direct** string |
 | Secret | `RAILWAY_TOKEN` | Railway project token |
-| Secret | `VERCEL_TOKEN` | Vercel token |
 | Secret | `SUPER_ADMIN_EMAIL` | Super Admin email (first deploy) |
 | Secret | `SUPER_ADMIN_PASSWORD` | ≥ 14 characters, not your local one (first deploy) |
 | Secret | `SUPER_ADMIN_USERNAME` | optional |
-| Variable | `RAILWAY_SERVICE` | `kiln-api` |
-| Variable | `VERCEL_ORG_ID` | Vercel Team ID |
-| Variable | `VERCEL_PROJECT_ID` | Vercel Project ID |
-| Variable | `WEB_URL` | the Vercel address, e.g. `https://kiln.vercel.app` |
+| Variable | `RAILWAY_API_SERVICE` | `kiln-api` |
+| Variable | `RAILWAY_WEB_SERVICE` | `kiln-web` |
+| Variable | `WEB_URL` | the `kiln-web` address |
 
 Or from Git Bash with the GitHub CLI: `bash scripts/setup-github-secrets.sh`.
 Set all of them: with none set the deploy is skipped; with only some, it fails
