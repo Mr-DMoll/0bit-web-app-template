@@ -8,7 +8,7 @@ export function PublicHeader({ showSignIn = true }: { showSignIn?: boolean }) {
       <Brand />
       <span className="spacer" />
       <ThemeToggle />
-      {showSignIn && <Link href="/login" className="btn btn-primary">Sign in</Link>}
+      {showSignIn && <Link href="/login" className="btn btn-dark">Sign in</Link>}
     </header>
   );
 }

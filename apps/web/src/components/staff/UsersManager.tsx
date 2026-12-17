@@ -98,7 +98,7 @@ export function UsersManager({ canManage }: { canManage: boolean }) {
                   <td>{name(u)}</td>
                   <td>{u.email ?? u.username ?? "—"}</td>
                   <td className="muted">{u.signIn.map((s) => (s === "google" ? "Google" : "Password")).join(", ") || "—"}</td>
-                  <td>{u.status === "ACTIVE" ? <span className="badge badge-accent">Active</span> : <span className="badge">Deactivated</span>}</td>
+                  <td>{u.status === "ACTIVE" ? <span className="badge badge-success">Active</span> : <span className="badge">Deactivated</span>}</td>
                   <td className="muted">{fmt(u.createdAt)}</td>
                   <td className="muted">{fmt(u.lastLoginAt)}</td>
                   {canManage && (

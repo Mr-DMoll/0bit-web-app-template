@@ -7,10 +7,10 @@ import {
   ChevronRight, FileText, History, LayoutDashboard, Menu, Settings, ShieldCheck, UserCog, Users,
   type LucideIcon,
 } from "lucide-react";
-import { roleHasPermission, type SessionUser } from "@repo/types";
+import { APP, roleHasPermission, type SessionUser } from "@repo/types";
 import type { NavSection } from "@/config/nav";
 import { AccountMenu } from "./AccountMenu";
-import { Brand } from "./Brand";
+import { BrandMark } from "./Brand";
 import { signOut } from "./SignOutButton";
 
 const ICONS: Record<string, LucideIcon> = {
@@ -53,26 +53,33 @@ export function DashboardShell({ user, nav, area, idleTimeoutMs, signInPath, pro
   useEffect(() => setOpen(false), [pathname]);
 
   const visible = nav.filter((s) => roleHasPermission(user.role, s.permission));
+  const home = visible[0]?.href ?? "/";
   const isCurrent = (href: string) =>
-    href === visible[0]?.href ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
+    href === home ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
 
-  // Breadcrumb: Section › Tab (or "My profile"). A tab named like its section is not repeated.
+  // Breadcrumb: Area › Section › Tab (or "My profile"). A tab named like its section is not repeated.
   const section = visible.find((s) => isCurrent(s.href));
   const tabLabel = section && section.tabs.length > 1
     ? (section.tabs.find((t) => t.id === tabId) ?? section.tabs[0]!).label
     : undefined;
-  const crumbs: string[] = profileHref && pathname === profileHref
+  const crumbs: string[] = [area, ...(profileHref && pathname === profileHref
     ? ["My profile"]
     : section
       ? [section.label, ...(tabLabel && tabLabel !== section.label ? [tabLabel] : [])]
-      : [area];
+      : [])];
 
   return (
     <div className="shell">
       <aside className="sidebar" data-open={open} aria-label={`${area} navigation`}>
-        <Brand href={visible[0]?.href ?? "/"} />
-        <div className="nav-label">{area}</div>
-        <nav className="stack" style={{ ["--gap" as string]: "2px" }}>
+        <Link href={home} className="brand" aria-label={`${APP.name} home`}>
+          <BrandMark size={24} stroke="var(--on-ink)" />
+          <span className="brand-name">{APP.name}</span>
+        </Link>
+        <div className="workspace" aria-label={`Signed in to the ${area} area`}>
+          <span className="workspace-mark" aria-hidden>{area[0]}</span>
+          {area}
+        </div>
+        <nav className="stack" style={{ ["--gap" as string]: "2px" }} aria-label={area}>
           {visible.map((s) => {
             const Icon = ICONS[s.icon] ?? LayoutDashboard;
             return (
@@ -83,6 +90,9 @@ export function DashboardShell({ user, nav, area, idleTimeoutMs, signInPath, pro
             );
           })}
         </nav>
+        <div className="sidebar-foot">
+          <a href="/api/v1/docs" target="_blank" rel="noreferrer">API docs →</a>
+        </div>
       </aside>
 
       <div className="main">
@@ -93,7 +103,7 @@ export function DashboardShell({ user, nav, area, idleTimeoutMs, signInPath, pro
           <nav className="crumbs" aria-label="Breadcrumb">
             {crumbs.map((c, i) => (
               <span key={i} className="crumb" aria-current={i === crumbs.length - 1 ? "page" : undefined}>
-                {i > 0 && <ChevronRight size={14} aria-hidden />}
+                {i > 0 && <ChevronRight size={13} aria-hidden />}
                 {c}
               </span>
             ))}

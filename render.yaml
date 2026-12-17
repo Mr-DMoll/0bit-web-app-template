@@ -54,7 +54,7 @@ services:
       - key: SENDER_EMAIL
         sync: false
       - key: EMAIL_FROM_NAME
-        value: 0bit App
+        value: Kiln
 
   # ── Web (Next.js) ─────────────────────────────────────────────────────────
   - type: web

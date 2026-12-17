@@ -15,8 +15,10 @@ export default async function AdminProfilePage() {
   return (
     <>
       <div className="page-head">
-        <h1>My profile</h1>
-        <p>Your account details and preferences.</p>
+        <div>
+          <h1>My profile</h1>
+          <p>Your account details and preferences.</p>
+        </div>
       </div>
 
       <section className="card profile-head">

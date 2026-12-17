@@ -9,7 +9,7 @@ interface OverviewData {
   last7Days: { failedSignIns: number; lockoutsOrRefusals: number };
 }
 
-/** Counts and sign-in alerts for the staff role this person manages. */
+/** Real counts and sign-in alerts for the staff role this person manages. */
 export function StaffOverview({ endpoint, label, manageHref, activityHref }: {
   endpoint: string; label: string; manageHref: string; activityHref: string;
 }) {
@@ -22,23 +22,22 @@ export function StaffOverview({ endpoint, label, manageHref, activityHref }: {
 
   if (error) return <div className="alert alert-error">{error}</div>;
   const v = (n: number | undefined) => (data ? n : "–");
-  const stats = [
-    { l: `Active ${label}s`, v: v(data?.counts.active) },
-    { l: "Not signed in yet", v: v(data?.counts.invited) },
-    { l: "Deactivated", v: v(data?.counts.deactivated) },
-    { l: "Failed sign-ins (7 days)", v: v(data?.last7Days.failedSignIns) },
-    { l: "Lockouts and refusals (7 days)", v: v(data?.last7Days.lockoutsOrRefusals) },
-  ];
+  const alerts = (data?.last7Days.failedSignIns ?? 0) + (data?.last7Days.lockoutsOrRefusals ?? 0);
   return (
     <>
-      <div className="grid-3">
-        {stats.map((s) => (
-          <div key={s.l} className="card stat"><div className="v">{s.v}</div><div className="l">{s.l}</div></div>
-        ))}
+      <div className="kpis">
+        <div className="card stat"><div className="l">Active {label}s</div><div className="v">{v(data?.counts.active)}</div><div className="d">signed in at least once</div></div>
+        <div className="card stat"><div className="l">Not signed in yet</div><div className="v">{v(data?.counts.invited)}</div><div className="d">added, waiting for first Google sign-in</div></div>
+        <div className="card stat"><div className="l">Deactivated</div><div className="v">{v(data?.counts.deactivated)}</div><div className="d">kept for history, cannot sign in</div></div>
+        <div className="card card-ink stat">
+          <div className="l">Sign-in alerts · 7 days</div>
+          <div className="v">{data ? alerts : "–"}</div>
+          <div className="d">{v(data?.last7Days.failedSignIns)} failed · {v(data?.last7Days.lockoutsOrRefusals)} lockouts or refusals</div>
+        </div>
       </div>
       <div className="row">
-        <Link href={manageHref} className="btn btn-primary">Manage {label}s</Link>
-        <Link href={activityHref} className="btn">View activity log</Link>
+        <Link href={manageHref} className="btn btn-primary btn-lg">Manage {label}s</Link>
+        <Link href={activityHref} className="btn btn-outline btn-lg">View activity log</Link>
       </div>
     </>
   );

@@ -9,7 +9,7 @@ const fmt = (iso: string | null) =>
   iso ? new Date(iso).toLocaleDateString("en-ZA", { day: "numeric", month: "short", year: "numeric" }) : "—";
 
 function StatusBadge({ a }: { a: StaffSummary }) {
-  if (a.status === "ACTIVE") return <span className="badge badge-accent">Active</span>;
+  if (a.status === "ACTIVE") return <span className="badge badge-success">Active</span>;
   if (a.status === "DEACTIVATED") return <span className="badge">Deactivated</span>;
   return <span className="badge badge-warning">Not signed in yet</span>;
 }

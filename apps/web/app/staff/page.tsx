@@ -25,7 +25,7 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
         <span className="spacer" />
         <ThemeToggle />
       </header>
-      <main className="auth-main">
+      <main className="auth-main grain">
         <div className="stack" style={{ width: "100%", maxWidth: 420 }}>
           <div className="card auth-card"><StaffAuth initialError={message} /></div>
           <p className="small muted" style={{ textAlign: "center" }}>Not the Super Admin? <Link href="/login">Go to sign in</Link></p>

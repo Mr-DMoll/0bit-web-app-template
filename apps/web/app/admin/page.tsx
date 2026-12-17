@@ -1,6 +1,7 @@
-import { SectionPage } from "@/components/SectionPage";
-import { ADMIN_NAV, findSection } from "@/config/nav";
+import { AdminOverview } from "@/components/dashboard/AdminOverview";
+import { getServerSession } from "@/lib/server-auth";
 
-export default function AdminDashboard() {
-  return <SectionPage section={findSection(ADMIN_NAV, "dashboard")!} />;
+export default async function AdminDashboard() {
+  const session = await getServerSession();
+  return <AdminOverview firstName={session?.user.firstName} />;
 }

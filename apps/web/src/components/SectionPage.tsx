@@ -13,8 +13,10 @@ export function SectionPage({ section, tabId, children }: { section: NavSection;
   return (
     <>
       <div className="page-head">
-        <h1>{section.label}</h1>
-        <p>{section.summary}</p>
+        <div>
+          <h1>{section.label}</h1>
+          <p>{section.summary}</p>
+        </div>
       </div>
       {many && (
         <div className="tabs" role="tablist" aria-label={`${section.label} tabs`}>

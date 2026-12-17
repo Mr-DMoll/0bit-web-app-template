@@ -34,7 +34,7 @@ const schema = z.object({
 
   RESEND_API_KEY:  z.string().optional(),
   SENDER_EMAIL:    z.string().email().default("noreply@example.com"),
-  EMAIL_FROM_NAME: z.string().default("0bit App"),
+  EMAIL_FROM_NAME: z.string().default("Kiln"),
 });
 
 // Treat template placeholders (REPLACE_ME..., your-...) and blanks as unset.

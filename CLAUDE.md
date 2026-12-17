@@ -14,6 +14,7 @@ TODO: one paragraph on what the product does and for whom.
 
 - What end users are called: set `APP.userLabel` in `packages/types/src/app.ts`.
 - Product name and tagline: `APP.name`, `APP.tagline` in the same file.
+- The template ships with the design of **Kiln**, a fictional demo product (see §3a). Replace its copy and sample data; keep or restyle the design system.
 
 ## 2. Roles
 
@@ -51,6 +52,19 @@ Layout of the web app:
 
 Layout of the API: modules under `apps/api/src/modules/<module>/`. Each module
 owns its tables; other modules use its service, never its tables directly.
+
+## 3a. Design (Kiln demo)
+
+| What | Where |
+|---|---|
+| Colours (light and dark), spacing, components | `apps/web/app/globals.css`: tokens at the top; dark mode swaps tokens only |
+| Fonts (Instrument Serif, Inter Tight, JetBrains Mono) | `apps/web/app/layout.tsx` via `next/font`: downloaded at build time and served from the site, so the CSP stays `font-src 'self'` |
+| Logo | `BrandMark` in `apps/web/src/components/Brand.tsx` |
+| Landing page copy | `apps/web/src/content/landing.ts` (sections in `app/page.tsx`, `k-` classes in the CSS) |
+| Admin overview | `AdminOverview` with **sample data** from `apps/web/src/content/dashboard-demo.ts`; replace with real numbers from the API |
+| Super Admin overview | real counts from `/super/admins/overview` |
+
+To rebrand: change the tokens, fonts, `BrandMark`, `APP` and the two content files. Light is the default; dark only when the user picks it.
 
 ## 4. Security model (do not weaken without a reason written here)
 
@@ -96,5 +110,5 @@ Running it locally from a fresh clone: [SETUP.md](SETUP.md).
 
 - Username-only users have no email, so there is no self-service password reset. Add an Admin "reset password" action if a project needs one.
 - Admins and Managers sign in with Google only. A project that needs staff passwords must add a set-password flow (a one-time link) rather than letting staff choose passwords at invite time.
-- The Admin dashboard and "Content" section are placeholders to replace with the project's own screens.
+- The Admin overview shows sample Kiln data (`src/content/dashboard-demo.ts`), and the "Content" section is a placeholder. Replace both with the project's own screens.
 - Free Render services sleep after ~15 minutes idle; the first visit after that is slow.

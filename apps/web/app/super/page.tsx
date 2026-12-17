@@ -1,11 +1,15 @@
-import { SectionPage } from "@/components/SectionPage";
+import { Greeting } from "@/components/dashboard/Greeting";
 import { StaffOverview } from "@/components/staff/StaffOverview";
-import { SUPER_NAV, findSection } from "@/config/nav";
+import { getServerSession } from "@/lib/server-auth";
 
-export default function SuperDashboard() {
+export default async function SuperDashboard() {
+  const session = await getServerSession();
   return (
-    <SectionPage section={findSection(SUPER_NAV, "dashboard")!}>
+    <>
+      <Greeting firstName={session?.user.firstName}>
+        The keys to the system: Admin accounts and the activity log.
+      </Greeting>
       <StaffOverview endpoint="/super/admins" label="Admin" manageHref="/super/admins" activityHref="/super/activity" />
-    </SectionPage>
+    </>
   );
 }

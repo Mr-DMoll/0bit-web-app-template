@@ -12,8 +12,10 @@ export default async function UserHome() {
   return (
     <div className="stack" style={{ ["--gap" as string]: "24px", maxWidth: 760 }}>
       <div className="page-head">
-        <h1>Hi {firstName}</h1>
-        <p>You are signed in to {APP.name}.</p>
+        <div>
+          <h1>Hi {firstName}</h1>
+          <p>You are signed in to {APP.name}.</p>
+        </div>
       </div>
       <Placeholder title="Your home" items={[
         "Your profile",

@@ -20,7 +20,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   return (
     <div className="auth-page">
       <PublicHeader showSignIn={false} />
-      <main className="auth-main">
+      <main className="auth-main grain">
         <div className="card auth-card">
           <SignIn initialError={message} googleEnabled={google} />
         </div>
