@@ -86,6 +86,7 @@ To rebrand: change the tokens, fonts, `BrandMark`, `APP` and the two content fil
 - Request bodies are validated with Zod schemas from `packages/types`, shared by the web app and the API.
 - Errors: throw `AppError(message, HttpStatus.X, code)`. Only `AppError` messages reach users; any other error becomes a generic "unexpected error".
 - **Run `pnpm build` before pushing,** not just type checks: it is what CI and Render run.
+- `packages/types` compiles itself on `pnpm install` (its `prepare` script), so a host that only runs the web app's `next build` (Vercel with root `apps/web`) still finds `@repo/types`. Keep that script.
 - Use `TODO(decision): <question>` for anything waiting on a client decision; don't guess.
 - Don't store real personal data in seeds, fixtures or logs.
 
