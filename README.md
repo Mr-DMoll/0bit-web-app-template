@@ -1,8 +1,9 @@
-# 0bit web app template
+# Kiln: 0bit web app template
 
-The starting point for Zero Bit Studio web projects. The 0bit bootstrap
-copies this repo, names it, and deploys it to **Render** (web + API) with a
-**Neon** Postgres database. A new project comes with:
+The starting point for Zero Bit Studio web projects, shipped with the design
+of **Kiln**, a fictional demo product. The 0bit bootstrap copies this repo,
+names it, and deploys it: the web app to **Vercel**, the API and its
+Postgres database to **Railway**. A new project comes with:
 
 - **A live site:** a landing page, sign-in, and a dashboard for each role.
 - **Live API docs (Swagger)** at `/api/v1/docs`.
@@ -34,7 +35,7 @@ stays complete.
 | `packages/database` | Prisma schema, migrations, seed |
 | `packages/types` | Shared roles, permissions, request schemas, `HttpStatus`, app name |
 | `.github/workflows/pipeline.yml` | The one CI/CD pipeline: checks → migrations → deploy API → deploy web → live check |
-| `render.yaml` | The two Render services (free plan) |
+| `railway.toml`, `apps/web/vercel.json` | How Railway builds the API; Vercel deploys only from the pipeline |
 
 ## Start here
 

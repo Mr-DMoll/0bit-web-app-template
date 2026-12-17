@@ -9,7 +9,7 @@ import { fileURLToPath } from "url";
 import { z } from "zod";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-// Monorepo root .env for local dev; on Render the variables are injected.
+// Monorepo root .env for local dev; on Railway the variables are injected.
 if (process.env.NODE_ENV !== "test") {
   dotenv.config({ path: path.resolve(__dirname, "../../../../.env") });
 }
@@ -42,9 +42,6 @@ for (const k of Object.keys(schema.shape)) {
   const v = process.env[k];
   if (v !== undefined && (v.trim() === "" || /^(REPLACE_ME|your[-_])/i.test(v))) delete process.env[k];
 }
-
-// Older deployments of this template set JWT_SECRET; accept it as AUTH_SECRET.
-if (!process.env.AUTH_SECRET && process.env.JWT_SECRET) process.env.AUTH_SECRET = process.env.JWT_SECRET;
 
 const parsed = schema.safeParse(process.env);
 if (!parsed.success) {

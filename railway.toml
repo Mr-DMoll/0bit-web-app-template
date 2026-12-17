@@ -1,0 +1,18 @@
+# Railway: the API service (kiln-api). Deploys come only from the pipeline
+# (`railway up` after every check passes); don't connect the GitHub repo to
+# this service, or it would also deploy on every push without the checks.
+# Migrations and the Super Admin seed run in the pipeline before this deploy.
+#
+# --prod=false: dev dependencies (TypeScript, Prisma CLI) are needed to build.
+# NODE_ENV is set only at start, for the same reason: don't add NODE_ENV to the
+# service's variables.
+
+[build]
+buildCommand = "pnpm install --frozen-lockfile --prod=false && pnpm turbo run build --filter=@repo/api"
+
+[deploy]
+startCommand = "cd apps/api && NODE_ENV=production node dist/server.js"
+healthcheckPath = "/api/v1/health"
+healthcheckTimeout = 60
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 3

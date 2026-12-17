@@ -2,8 +2,8 @@
 # Same shape as the AudioBookMasters pipeline: build shared packages once,
 # check web and API in parallel, deploy only from main after everything passes.
 # Added here: a security job, a real migration check against Postgres, API
-# tests, and an ordered deploy: Render (migrations → API → web → live check)
-# or Railway (API) then Vercel (web), whichever this repo is set up for.
+# tests, and an ordered deploy: migrations → API on Railway → web on Vercel
+# → live check.
 
 name: CI/CD
 
@@ -90,7 +90,7 @@ jobs:
     needs: packages
     services:
       postgres:
-        image: postgres:18   # same major version as Neon (production)
+        image: postgres:18   # migrations must apply cleanly to an empty Postgres
         env:
           POSTGRES_USER: ci
           POSTGRES_PASSWORD: ci
@@ -198,12 +198,12 @@ jobs:
         run: pnpm --filter @repo/api build
 
   # ── Step 3: deploy (main only, everything green) ──────────────────────────
-  # A project uses ONE host pair. Each deploy job checks its own settings and
-  # skips itself (with a notice) when that host is not set up for this repo:
-  #   Render  (render.yaml + Neon): RENDER_* settings, see SETUP.md Part B
-  #   Railway (API, apps/api/railway.toml) + Vercel (web): RAILWAY_TOKEN, VERCEL_*
+  # Order: migrations + seed → API on Railway → web on Vercel → live check.
+  # Neither host deploys on its own (Railway has no GitHub link; apps/web/
+  # vercel.json turns Vercel's Git deploys off), so only a green run deploys,
+  # whoever pushed. Settings: SETUP.md Part B. With none set, the job skips.
   deploy:
-    name: Deploy → Render
+    name: Deploy → Railway (API) + Vercel (web)
     needs: [security, database, web, api]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
@@ -212,46 +212,48 @@ jobs:
       group: deploy-production
       cancel-in-progress: false
     env:
-      # Neon DIRECT connection (no "-pooler" in the host): migrations need it.
-      DATABASE_URL: ${{ secrets.NEON_DIRECT_URL }}
-      DIRECT_URL: ${{ secrets.NEON_DIRECT_URL }}
-      RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
-      RENDER_API_SERVICE_ID: ${{ vars.RENDER_API_SERVICE_ID }}
-      RENDER_WEB_SERVICE_ID: ${{ vars.RENDER_WEB_SERVICE_ID }}
-      RENDER_WEB_URL: ${{ vars.RENDER_WEB_URL }}
+      # Railway Postgres PUBLIC connection string (DATABASE_PUBLIC_URL): CI is outside Railway's network.
+      DATABASE_URL: ${{ secrets.DATABASE_PUBLIC_URL }}
+      RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+      RAILWAY_SERVICE: ${{ vars.RAILWAY_SERVICE }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+      WEB_URL: ${{ vars.WEB_URL }}
       SUPER_ADMIN_EMAIL: ${{ secrets.SUPER_ADMIN_EMAIL }}
       SUPER_ADMIN_USERNAME: ${{ secrets.SUPER_ADMIN_USERNAME }}
       SUPER_ADMIN_PASSWORD: ${{ secrets.SUPER_ADMIN_PASSWORD }}
     steps:
-      # None set: this repo is not on Render, skip. Some set: a mistake, fail.
-      - name: Is Render set up?
-        id: render
+      # None set: this repo is not deployed yet, skip. Some set: a mistake, fail.
+      - name: Check deploy settings
+        id: cfg
         run: |
           set=0; missing=""
-          for pair in "Secret NEON_DIRECT_URL=$DATABASE_URL" "Secret RENDER_API_KEY=$RENDER_API_KEY" \
-                      "Variable RENDER_API_SERVICE_ID=$RENDER_API_SERVICE_ID" "Variable RENDER_WEB_SERVICE_ID=$RENDER_WEB_SERVICE_ID" \
-                      "Variable RENDER_WEB_URL=$RENDER_WEB_URL"; do
+          for pair in "Secret DATABASE_PUBLIC_URL=$DATABASE_URL" "Secret RAILWAY_TOKEN=$RAILWAY_TOKEN" \
+                      "Variable RAILWAY_SERVICE=$RAILWAY_SERVICE" "Secret VERCEL_TOKEN=$VERCEL_TOKEN" \
+                      "Variable VERCEL_ORG_ID=$VERCEL_ORG_ID" "Variable VERCEL_PROJECT_ID=$VERCEL_PROJECT_ID" \
+                      "Variable WEB_URL=$WEB_URL"; do
             if [ -n "${pair#*=}" ]; then set=$((set+1)); else missing="$missing ${pair%%=*};"; fi
           done
           if [ "$set" -eq 0 ]; then
-            echo "::notice::Render is not set up for this repo; skipping the Render deploy."
+            echo "::notice::No deploy settings on the 'production' environment; skipping the deploy."
             echo "enabled=false" >> "$GITHUB_OUTPUT"
           elif [ -n "$missing" ]; then
-            echo "::error::Render is only partly set up on the 'production' environment. Missing:$missing"; exit 1
+            echo "::error::Deploy is only partly set up on the 'production' environment. Missing:$missing"; exit 1
           else
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           fi
 
       - uses: actions/checkout@v4
-        if: steps.render.outputs.enabled == 'true'
+        if: steps.cfg.outputs.enabled == 'true'
       - uses: pnpm/action-setup@v4
-        if: steps.render.outputs.enabled == 'true'
+        if: steps.cfg.outputs.enabled == 'true'
       - uses: actions/setup-node@v4
-        if: steps.render.outputs.enabled == 'true'
+        if: steps.cfg.outputs.enabled == 'true'
         with:
           node-version: ${{ env.NODE_VERSION }}
       - uses: actions/cache/restore@v4
-        if: steps.render.outputs.enabled == 'true'
+        if: steps.cfg.outputs.enabled == 'true'
         with:
           fail-on-cache-miss: true
           path: |
@@ -263,96 +265,33 @@ jobs:
             packages/database/generated
           key: packages-${{ github.sha }}-${{ github.run_id }}
 
-      - name: Apply migrations to Neon
-        if: steps.render.outputs.enabled == 'true'
+      - name: Apply migrations
+        if: steps.cfg.outputs.enabled == 'true'
         run: pnpm --filter @repo/database migrate:deploy
 
       # Creates the one Super Admin if none exists; does nothing otherwise.
-      # Skipped when the SUPER_ADMIN_* secrets are not set.
       - name: Seed the Super Admin (first deploy only)
-        if: steps.render.outputs.enabled == 'true' && env.SUPER_ADMIN_EMAIL != '' && env.SUPER_ADMIN_PASSWORD != ''
+        if: steps.cfg.outputs.enabled == 'true' && env.SUPER_ADMIN_EMAIL != '' && env.SUPER_ADMIN_PASSWORD != ''
         run: pnpm --filter @repo/database seed
 
-      - name: Deploy API
-        if: steps.render.outputs.enabled == 'true'
-        run: bash scripts/render-deploy.sh "$RENDER_API_SERVICE_ID" "API"
+      # Uploads this commit and builds it with railway.toml; --ci streams the
+      # build log and fails the job if the build fails.
+      - name: Deploy API to Railway
+        if: steps.cfg.outputs.enabled == 'true'
+        run: npx -y @railway/cli@latest up --service "$RAILWAY_SERVICE" --ci
 
-      - name: Deploy web
-        if: steps.render.outputs.enabled == 'true'
-        run: bash scripts/render-deploy.sh "$RENDER_WEB_SERVICE_ID" "Web"
+      # Run from the repo root: the Vercel project's Root Directory is apps/web.
+      - name: Deploy web to Vercel
+        if: steps.cfg.outputs.enabled == 'true'
+        run: npx -y vercel@latest deploy --prod --yes --token "$VERCEL_TOKEN"
 
-      # Free instances may be waking up: retry for up to ~3 minutes.
+      # The API may still be starting after its build: retry for up to ~5 minutes.
       - name: Live site answers (web → API)
-        if: steps.render.outputs.enabled == 'true'
+        if: steps.cfg.outputs.enabled == 'true'
         run: |
-          url="$RENDER_WEB_URL/api/v1/health"
-          for i in $(seq 1 18); do
+          url="$WEB_URL/api/v1/health"
+          for i in $(seq 1 30); do
             if curl -fsS --max-time 20 "$url" | grep -q '"ok"'; then echo "Live: $url"; exit 0; fi
-            echo "  waiting for $url ($i/18)…"; sleep 10
+            echo "  waiting for $url ($i/30)…"; sleep 10
           done
           echo "::error::$url did not answer"; exit 1
-
-  # API → Railway. Railway builds, applies migrations (preDeployCommand) and
-  # starts it as described in apps/api/railway.toml; a failed build or
-  # migration keeps the previous version running.
-  deploy-railway:
-    name: Deploy API → Railway
-    needs: [security, database, web, api]
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
-    environment: production
-    concurrency:
-      group: deploy-railway
-      cancel-in-progress: false
-    env:
-      RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
-    steps:
-      - name: Is Railway set up?
-        if: env.RAILWAY_TOKEN == ''
-        run: echo "::notice::RAILWAY_TOKEN is not set; skipping the Railway deploy."
-      - uses: actions/checkout@v4
-        if: env.RAILWAY_TOKEN != ''
-      - name: Install Railway CLI
-        if: env.RAILWAY_TOKEN != ''
-        run: npm install -g @railway/cli
-      - name: Deploy API to Railway
-        if: env.RAILWAY_TOKEN != ''
-        working-directory: apps/api
-        run: railway up --service api --ci
-
-  # Web → Vercel, after the API so the new web never talks to an old API.
-  deploy-vercel:
-    name: Deploy Web → Vercel
-    needs: [deploy-railway]
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
-    environment: production
-    concurrency:
-      group: deploy-vercel
-      cancel-in-progress: false
-    env:
-      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-    steps:
-      - name: Is Vercel set up?
-        if: env.VERCEL_TOKEN == ''
-        run: echo "::notice::VERCEL_TOKEN is not set; skipping the Vercel deploy."
-      - uses: actions/checkout@v4
-        if: env.VERCEL_TOKEN != ''
-      - uses: pnpm/action-setup@v4
-        if: env.VERCEL_TOKEN != ''
-      - uses: actions/setup-node@v4
-        if: env.VERCEL_TOKEN != ''
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-        if: env.VERCEL_TOKEN != ''
-      - name: Deploy to Vercel
-        if: env.VERCEL_TOKEN != ''
-        uses: amondnet/vercel-action@v25
-        with:
-          vercel-token: ${{ secrets.VERCEL_TOKEN }}
-          vercel-org-id: ${{ secrets.VERCEL_ORG_ID }}
-          vercel-project-id: ${{ secrets.VERCEL_PROJECT_ID }}
-          working-directory: apps/web
-          vercel-args: --prod

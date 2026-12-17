@@ -4,8 +4,8 @@ The shared **development** settings live in the repo as an encrypted file,
 `.env.enc`. Only people whose key is listed in `.sops.yaml` can decrypt it.
 Nobody sends `.env` files over WhatsApp, email or chat.
 
-> **Production secrets are never in this file.** They live only in Render
-> (service settings) and GitHub (production environment secrets). If you need
+> **Production secrets are never in this file.** They live only in Railway and
+> Vercel (service settings) and GitHub (production environment secrets). If you need
 > to change production, ask the repo owner.
 
 Commands below are for **PowerShell on Windows**. Mac/Linux notes at the end.

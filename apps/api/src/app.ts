@@ -37,7 +37,7 @@ export const ROUTE_MOUNTS: { prefix: string; router: Router }[] = [
 export function createApp(): Express {
   const app = express();
   app.disable("x-powered-by");
-  // Needed for correct client IPs (rate limits, audit) behind the hosting proxy (Render).
+  // Needed for correct client IPs (rate limits, audit) behind the hosting proxy (Railway: TRUST_PROXY=1).
   const tp = env.TRUST_PROXY;
   app.set("trust proxy", /^\d+$/.test(tp) ? Number(tp) : tp === "true" ? true : tp);
 

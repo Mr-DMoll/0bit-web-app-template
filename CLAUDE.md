@@ -43,7 +43,7 @@ Rules:
 | Shared | `packages/types`: roles, permissions, Zod request schemas, response types, `HttpStatus`, `APP` |
 | Tests | Vitest + Supertest (`apps/api/test`), no database needed |
 | API docs | Swagger UI at `/api/v1/docs`, spec at `/api/v1/openapi.json` |
-| Hosting | Either Render (`render.yaml`) + Neon, or Railway (API, `apps/api/railway.toml`) + Vercel (web). One pipeline: `.github/workflows/pipeline.yml`; each deploy job skips itself when its host is not set up. Older deployments' `JWT_SECRET` and `NEXT_PUBLIC_API_URL` are still accepted for `AUTH_SECRET` and `API_ORIGIN`. |
+| Hosting | Web on Vercel (project `kiln`), API + Postgres on Railway (project `kiln`: `kiln-api`, `kiln-db`). Only the pipeline deploys (`.github/workflows/pipeline.yml`): migrations → API → web → live check. Setup: SETUP.md Part B. |
 
 Layout of the web app:
 - `/` landing, `/login` sign-in and sign-up, `/staff` Super Admin sign-in.
@@ -75,7 +75,7 @@ To rebrand: change the tokens, fonts, `BrandMark`, `APP` and the two content fil
 - **Brute force.** Per-IP rate limits plus per-account lockout. Constant-time password checks. Super Admin password ≥ 14 characters.
 - **Authorisation.** One `can(actor, permission)` in `modules/identity/permission.service.ts`; routes use `requirePermission`. Pages are also guarded server-side in each area's layout.
 - **Audit.** `AuditLog` and `DomainEvent` are append-only (database triggers in the first migration). Every staff action, every sign-in and every view of one person's record is logged.
-- **Secrets** live in environment variables only. Never commit `.env`. A team shares its development `.env` encrypted (`docs/secrets.md`). Production secrets live only in Render and GitHub.
+- **Secrets** live in environment variables only. Never commit `.env`. A team shares its development `.env` encrypted (`docs/secrets.md`). Production secrets live only in Railway, Vercel and GitHub.
 - **Never point a local `.env` at a live database.**
 
 ## 5. Rules for working in this repo
@@ -85,7 +85,7 @@ To rebrand: change the tokens, fonts, `BrandMark`, `APP` and the two content fil
 - **HTTP status codes by name only:** `HttpStatus.*` from `packages/types/src/http.ts`, never `404`. `test/http-status-names.test.ts` enforces it.
 - Request bodies are validated with Zod schemas from `packages/types`, shared by the web app and the API.
 - Errors: throw `AppError(message, HttpStatus.X, code)`. Only `AppError` messages reach users; any other error becomes a generic "unexpected error".
-- **Run `pnpm build` before pushing,** not just type checks: it is what CI and Render run.
+- **Run `pnpm build` before pushing,** not just type checks: it is what CI, Railway and Vercel run.
 - `packages/types` compiles itself on `pnpm install` (its `prepare` script), so a host that only runs the web app's `next build` (Vercel with root `apps/web`) still finds `@repo/types`. Keep that script.
 - Use `TODO(decision): <question>` for anything waiting on a client decision; don't guess.
 - Don't store real personal data in seeds, fixtures or logs.
@@ -112,4 +112,3 @@ Running it locally from a fresh clone: [SETUP.md](SETUP.md).
 - Username-only users have no email, so there is no self-service password reset. Add an Admin "reset password" action if a project needs one.
 - Admins and Managers sign in with Google only. A project that needs staff passwords must add a set-password flow (a one-time link) rather than letting staff choose passwords at invite time.
 - The Admin overview shows sample Kiln data (`src/content/dashboard-demo.ts`), and the "Content" section is a placeholder. Replace both with the project's own screens.
-- Free Render services sleep after ~15 minutes idle; the first visit after that is slow.

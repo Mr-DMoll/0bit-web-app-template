@@ -122,47 +122,56 @@ The pipeline runs the same checks; nothing deploys unless they all pass.
 | Google says `redirect_uri_mismatch` | The redirect URI in Google must match exactly, port 3000, no trailing slash. |
 | Locked out of the Super Admin | Wait 30 minutes (5 wrong passwords lock it). |
 
-## Part B — Deploy (Render + Neon, free plans)
+## Part B — Deploy (Vercel web, Railway API + database)
 
 The 0bit bootstrap does all of this for you. Follow it by hand only for a
-project made without the bootstrap.
+project made without the bootstrap. Names below use `kiln`; use your
+project's name.
 
 **How deploys work:** pushing to `main` runs `.github/workflows/pipeline.yml`.
-Every check must pass; then one job applies database migrations to Neon,
-deploys the API, deploys the web app, and checks the live site answers.
-Render's own auto-deploy is off, so only a fully green pipeline deploys, no
-matter whose GitHub account pushed.
+Every check must pass; then one job applies migrations to the Railway
+database, seeds the Super Admin (first time only), deploys the API to Railway,
+deploys the web app to Vercel, and checks the live site answers. Neither host
+deploys on its own, so only a fully green pipeline deploys, whoever pushed.
+Teammates need GitHub access only, not Railway or Vercel seats.
 
-**Free plan limits:** services sleep after ~15 minutes without visitors, so the
-first visit after that takes up to a minute. Free Render databases are deleted
-after 30 days, which is why the database is Neon.
+### 1. Railway (API + database)
 
-### 1. Neon (database)
+1. **New Project → Empty project**, name it `kiln`.
+2. **+ Create → Database → PostgreSQL**; rename the service `kiln-db`.
+3. **+ Create → Empty Service**; name it `kiln-api`. Don't connect the GitHub
+   repo: the pipeline uploads each green commit (`railway.toml` says how to build it).
+4. On `kiln-api` → **Variables**:
 
-1. Create a project in **AWS Europe (Frankfurt)**, next to Render's Frankfurt region.
-2. From **Connect**, copy two connection strings:
-   - **Pooled** (host contains `-pooler`): the API uses this.
-   - **Direct** (pooling off): migrations use this.
+   | Variable | Value |
+   |---|---|
+   | `DATABASE_URL` | `${{kiln-db.DATABASE_URL}}` (Railway's private network) |
+   | `AUTH_SECRET` | 64 random hex characters: `openssl rand -hex 32` |
+   | `FRONTEND_URL` | the Vercel address, e.g. `https://kiln.vercel.app` |
+   | `TRUST_PROXY` | `1` |
+   | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | from Google Cloud |
+   | `RESEND_API_KEY`, `SENDER_EMAIL` | optional; blank = no emails |
 
-### 2. Render (web + API)
+   Don't add `NODE_ENV`: the build needs dev dependencies, and the start
+   command sets it.
+5. `kiln-api` → **Settings → Networking → Generate Domain**. This is the API's
+   address (e.g. `https://kiln-api-production.up.railway.app`).
+6. `kiln-db` → **Variables**: copy `DATABASE_PUBLIC_URL` (for GitHub, step 4).
+7. **Project Settings → Tokens → Create** a token for the `production`
+   environment (for GitHub, step 4).
 
-1. **New → Blueprint**, connect your GitHub repo. Render reads `render.yaml`
-   and proposes `app-api` and `app-web` (rename them in `render.yaml` first if you like).
-2. Fill in:
+### 2. Vercel (web)
 
-   | Service | Setting | Value |
-   |---|---|---|
-   | app-api | `DATABASE_URL` | Neon **pooled** string |
-   | app-api | `FRONTEND_URL` | the web service's URL, e.g. `https://app-web.onrender.com` |
-   | app-api | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | from Google Cloud |
-   | app-api | `RESEND_API_KEY`, `SENDER_EMAIL` | optional; blank = no emails |
-   | app-web | `API_ORIGIN` | the API service's URL, e.g. `https://app-api.onrender.com` |
-
-   Render generates `AUTH_SECRET`. If Render gave a service a different URL
-   (it adds a suffix when a name is taken), use the real one.
-3. Check **Settings → Build & Deploy → Auto-Deploy** is **Off** on both.
-4. Copy each service's ID (`srv-…`, in its URL) and create an **API key**
-   (Account Settings → API Keys) with **Services: read** and **Deploys: read + run** only.
+1. **Add New → Project**, import the GitHub repo, name it `kiln`.
+2. **Root Directory:** `apps/web`. Framework: Next.js (detected).
+3. **Environment Variables:** `API_ORIGIN` = the Railway API address from
+   step 1.5 (no trailing slash). It is also read at build time.
+4. Deploy once from the dashboard if it offers to; after that
+   `apps/web/vercel.json` turns Vercel's own Git deploys off and the pipeline
+   deploys.
+5. Copy the **Project ID** (Project → Settings → General) and the **Team ID**
+   (Team → Settings → General), and create a **token** (Account Settings →
+   Tokens), all for GitHub, step 4.
 
 ### 3. Google Cloud
 
@@ -176,16 +185,20 @@ Repo → **Settings → Environments → `production`** (create it if missing):
 
 | Type | Name | Value |
 |---|---|---|
-| Secret | `NEON_DIRECT_URL` | Neon **direct** string |
-| Secret | `RENDER_API_KEY` | Render API key |
+| Secret | `DATABASE_PUBLIC_URL` | `kiln-db`'s `DATABASE_PUBLIC_URL` |
+| Secret | `RAILWAY_TOKEN` | Railway project token |
+| Secret | `VERCEL_TOKEN` | Vercel token |
 | Secret | `SUPER_ADMIN_EMAIL` | Super Admin email (first deploy) |
 | Secret | `SUPER_ADMIN_PASSWORD` | ≥ 14 characters, not your local one (first deploy) |
 | Secret | `SUPER_ADMIN_USERNAME` | optional |
-| Variable | `RENDER_API_SERVICE_ID` | `srv-…` of app-api |
-| Variable | `RENDER_WEB_SERVICE_ID` | `srv-…` of app-web |
-| Variable | `RENDER_WEB_URL` | the web service's URL |
+| Variable | `RAILWAY_SERVICE` | `kiln-api` |
+| Variable | `VERCEL_ORG_ID` | Vercel Team ID |
+| Variable | `VERCEL_PROJECT_ID` | Vercel Project ID |
+| Variable | `WEB_URL` | the Vercel address, e.g. `https://kiln.vercel.app` |
 
 Or from Git Bash with the GitHub CLI: `bash scripts/setup-github-secrets.sh`.
+Set all of them: with none set the deploy is skipped; with only some, it fails
+and lists what's missing.
 
 The seed only creates the Super Admin if none exists, so it is safe on every
 deploy. After the first sign-in you can delete `SUPER_ADMIN_PASSWORD`.
