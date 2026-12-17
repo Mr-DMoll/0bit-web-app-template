@@ -43,6 +43,9 @@ for (const k of Object.keys(schema.shape)) {
   if (v !== undefined && (v.trim() === "" || /^(REPLACE_ME|your[-_])/i.test(v))) delete process.env[k];
 }
 
+// Older deployments of this template set JWT_SECRET; accept it as AUTH_SECRET.
+if (!process.env.AUTH_SECRET && process.env.JWT_SECRET) process.env.AUTH_SECRET = process.env.JWT_SECRET;
+
 const parsed = schema.safeParse(process.env);
 if (!parsed.success) {
   console.error("FATAL: invalid environment configuration");

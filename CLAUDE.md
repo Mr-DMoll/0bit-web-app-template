@@ -43,7 +43,7 @@ Rules:
 | Shared | `packages/types`: roles, permissions, Zod request schemas, response types, `HttpStatus`, `APP` |
 | Tests | Vitest + Supertest (`apps/api/test`), no database needed |
 | API docs | Swagger UI at `/api/v1/docs`, spec at `/api/v1/openapi.json` |
-| Hosting | Render free web services (`render.yaml`) + Neon free Postgres. One pipeline: `.github/workflows/pipeline.yml`. |
+| Hosting | Either Render (`render.yaml`) + Neon, or Railway (API, `apps/api/railway.toml`) + Vercel (web). One pipeline: `.github/workflows/pipeline.yml`; each deploy job skips itself when its host is not set up. Older deployments' `JWT_SECRET` and `NEXT_PUBLIC_API_URL` are still accepted for `AUTH_SECRET` and `API_ORIGIN`. |
 
 Layout of the web app:
 - `/` landing, `/login` sign-in and sign-up, `/staff` Super Admin sign-in.

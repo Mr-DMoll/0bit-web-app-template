@@ -4,7 +4,10 @@
  * Express API, so session cookies are first-party (SameSite=Lax) and no CORS
  * is needed. API_ORIGIN is server-side only and never reaches the browser.
  */
-const API_ORIGIN = process.env.API_ORIGIN || "http://localhost:3001";
+// Older deployments of this template set NEXT_PUBLIC_API_URL (e.g.
+// https://api.example.com/api/v1); only its origin is used.
+const LEGACY_API_URL = process.env.NEXT_PUBLIC_API_URL;
+const API_ORIGIN = process.env.API_ORIGIN || (LEGACY_API_URL ? new URL(LEGACY_API_URL).origin : "http://localhost:3001");
 const isDev = process.env.NODE_ENV !== "production";
 
 const csp = [

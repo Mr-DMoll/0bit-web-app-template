@@ -1,0 +1,15 @@
+# Railway deploy of the API (the pipeline runs `railway up --service api`).
+# Install builds @repo/types (its prepare script); turbo builds @repo/database
+# and the API. Migrations run before the new version starts: if they fail,
+# Railway keeps the previous version running.
+[build]
+builder = "nixpacks"
+buildCommand = "cd ../.. && pnpm install --frozen-lockfile && pnpm turbo run build --filter=@repo/api"
+
+[deploy]
+preDeployCommand = "cd ../.. && pnpm --filter @repo/database migrate:deploy"
+startCommand = "node dist/server.js"
+healthcheckPath = "/api/v1/health"
+healthcheckTimeout = 60
+restartPolicyType = "on_failure"
+restartPolicyMaxRetries = 3
